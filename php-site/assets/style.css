@@ -4883,7 +4883,7 @@ details[open] > summary::before { transform: rotate(45deg); }
   .share-toc-link { overflow: hidden; }
   .share-toc-text { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-.image-viewer-nav[hidden], .image-viewer-thumbs[hidden] { display: none !important; }
+.image-viewer-nav[hidden] { display: none !important; }
 body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .md-table-scroll {
   width: 100%;
   max-width: 100%;

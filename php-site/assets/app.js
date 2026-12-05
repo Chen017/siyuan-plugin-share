@@ -3937,9 +3937,6 @@ const initImageViewer = () => {
         nextBtn.disabled = single;
         nextBtn.hidden = single;
       }
-      if (thumbs) {
-        thumbs.hidden = single;
-      }
     };
 
     const updateView = () => {
