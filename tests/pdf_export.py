@@ -178,7 +178,7 @@ class PdfExportTests:
         client = type(self.client)(self.base)
         path = '/s/' + share['slug']
         if password:
-            self.assertEqual(client.request(path, {'share_password': password})[0], 302)
+            self.assertEqual(client.form(path, {'share_password': password})[0], 302)
         token = self.csrf(client, path + '/export')
         self.pdf_worker_cookie = next(cookie.value for cookie in client.cookies if cookie.name == 'sps_pdf_visitor')
         return client, path + '/export', token

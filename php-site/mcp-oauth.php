@@ -1106,6 +1106,11 @@ function mcp_handle_oauth_revoke(): void {
         mcp_json_response(405, ['error' => 'method_not_allowed'], ['Allow: POST']);
     }
 
+    $ipLimit = mcp_rate_limit_check('oauth_revoke_ip:' . trusted_client_ip_hash(), 30, 60);
+    if (!$ipLimit['allowed']) {
+        mcp_json_response(429, ['error' => 'rate_limit_exceeded'], ['Retry-After: ' . (string)$ipLimit['retry_after']]);
+    }
+
     $client = mcp_authenticate_oauth_client();
     if (!$client) {
         mcp_json_response(

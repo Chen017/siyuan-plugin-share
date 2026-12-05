@@ -421,8 +421,8 @@ class Regression(AdminShareTests, SelectedFixTests, PdfCookieTests, PdfReleaseTe
         path = '/s/' + share['slug']
         visitor = Client(self.base)
         self.assertNotIn(b'PHP83_MARKER', visitor.request(path)[2])
-        self.assertNotIn(b'PHP83_MARKER', visitor.request(path, {'share_password': 'wrong'})[2])
-        self.assertEqual(visitor.request(path, {'share_password': 'Share-Pass!'})[0], 302)
+        self.assertNotIn(b'PHP83_MARKER', visitor.form(path, {'share_password': 'wrong'})[2])
+        self.assertEqual(visitor.form(path, {'share_password': 'Share-Pass!'})[0], 302)
         self.assertIn(b'PHP83_MARKER', visitor.request(path)[2])
         self.api('shares/access/update', {'shareId': share['id'], 'password': 'New-Pass!'})
         self.assertNotIn(b'PHP83_MARKER', visitor.request(path)[2])
@@ -462,7 +462,7 @@ class Regression(AdminShareTests, SelectedFixTests, PdfCookieTests, PdfReleaseTe
         path = '/s/' + share['slug']
         visitor = Client(self.base)
         self.assertNotIn(marker, visitor.request(path + '/res/assets/test.txt')[2])
-        visitor.request(path, {'share_password': 'File-Pass!'})
+        visitor.form(path, {'share_password': 'File-Pass!'})
         self.assertEqual(visitor.request(path + '/res/assets/test.txt')[2], marker)
         if self.docker:
             self.assertNotIn(marker, visitor.request('/uploads/' + str(share['id']) + '/assets/test.txt')[2])
@@ -596,6 +596,7 @@ class Regression(AdminShareTests, SelectedFixTests, PdfCookieTests, PdfReleaseTe
             self.assertEqual(admin.request('/admin/settings', settings)[0], 302)
             page = Client(self.base).request('/s/' + self.share()['slug'])[2]
             self.assertIn(b'name="test-head"', page)
+            self.assertNotIn(b'name="test-head"', admin.request('/admin')[2])
             for removed in [b'site-custom-css', b'site-custom-js', b'window.testCustom = true;']:
                 self.assertNotIn(removed, page)
             self.assertEqual(admin.request('/admin/settings', {**settings, 'csrf': 'invalid'})[0], 400)
@@ -661,7 +662,7 @@ class Regression(AdminShareTests, SelectedFixTests, PdfCookieTests, PdfReleaseTe
         access_log = subprocess.check_output(['docker', 'exec', self.container, 'cat', '/var/log/nginx/access.log'], text=True)
         self.assertIn('control-' + marker, access_log)
         self.assertNotIn('callback?audit=' + marker, access_log)
-        for path in ['/config.php', '/storage/app.db', '/.git/config', '/vendor/Parsedown.php']:
+        for path in ['/config.php', '/Dockerfile', '/storage/app.db', '/.git/config', '/vendor/Parsedown.php']:
             self.assertIn(self.client.request(path)[0], [403, 404], path)
         # An actual readable journal-like file must not bypass a .db-only rule.
         subprocess.run(['docker', 'exec', self.container, 'sh', '-ec',

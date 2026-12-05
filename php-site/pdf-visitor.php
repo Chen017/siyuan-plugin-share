@@ -59,7 +59,7 @@ function pdf_visitor_id(bool $requireExisting = false): string {
         $pdo->prepare('INSERT INTO pdf_export_visitors VALUES (?, ?)')->execute([hash('sha256', $payload), time() + 604800]);
         setcookie('sps_pdf_visitor', $cookie, [
             'expires' => time() + 604800, 'path' => base_path() . '/',
-            'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+            'secure' => request_is_https(),
             'httponly' => true, 'samesite' => 'Lax',
         ]);
         $_COOKIE['sps_pdf_visitor'] = $cookie;

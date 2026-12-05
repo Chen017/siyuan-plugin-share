@@ -440,15 +440,29 @@ function route_share(string $slug, ?string $docId = null): void {
     if (share_requires_password($share) && !share_access_granted($shareId)) {
         $error = '';
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $input = trim((string)($_POST['share_password'] ?? ''));
-            if ($input !== '' && password_verify($input, (string)$share['password_hash'])) {
-                grant_share_access($shareId);
-                if ($resumeAssetPath !== '') {
-                    redirect($resumeAssetPath);
+            check_csrf();
+            $ipHash = trusted_client_ip_hash();
+            $shareBucket = 'share_unlock:' . $shareId . ':' . $ipHash;
+            $ipBucket = 'share_unlock_ip:' . $ipHash;
+            $shareGate = rate_limit_is_blocked($shareBucket, 20, 300);
+            $ipGate = rate_limit_is_blocked($ipBucket, 40, 300);
+            if ($shareGate['blocked'] || $ipGate['blocked']) {
+                http_response_code(429);
+                header('Retry-After: ' . (string)max($shareGate['retry_after'], $ipGate['retry_after']));
+                $error = 'Too many incorrect password attempts. Please wait a few minutes and try again.';
+            } else {
+                $input = trim((string)($_POST['share_password'] ?? ''));
+                if ($input !== '' && password_verify($input, (string)$share['password_hash'])) {
+                    grant_share_access($shareId);
+                    if ($resumeAssetPath !== '') {
+                        redirect($resumeAssetPath);
+                    }
+                    redirect($redirectPath);
                 }
-                redirect($redirectPath);
+                rate_limit_hit($shareBucket, 20, 300);
+                rate_limit_hit($ipBucket, 40, 300);
+                $error = 'Incorrect share password.';
             }
-            $error = 'Incorrect share password.';
         }
         $content = '<div class="share-shell share-shell--single">';
         $content .= '<div class="share-content" role="main">';
@@ -458,7 +472,7 @@ function route_share(string $slug, ?string $docId = null): void {
         if ($error) {
             $content .= '<div class="alert error" id="share-password-error" role="alert">' . htmlspecialchars($error) . '</div>';
         }
-        $content .= '<form method="post" class="share-gate-form">';
+        $content .= '<form method="post" class="share-gate-form">' . render_hidden_inputs(['csrf' => csrf_token()]);
         $content .= '<label for="share-password">Share password</label><div class="share-password-control"><input class="input" id="share-password" type="password" name="share_password" autocomplete="current-password"' . ($error ? ' aria-invalid="true" aria-describedby="share-password-error"' : '') . ' required><button type="button" class="button" data-share-password-toggle aria-controls="share-password" aria-pressed="false">Show password</button></div>';
         $content .= '<button class="button primary" type="submit">Unlock</button>';
         $content .= '</form></div></div></div>';

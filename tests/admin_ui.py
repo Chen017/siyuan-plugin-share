@@ -65,7 +65,7 @@ class AdminShareTests:
         _, _, gate = visitor.request('/s/' + share['slug'])
         self.assertIn(b'<label for="share-password">Share password</label>', gate)
         self.assertIn(b'data-share-password-toggle', gate)
-        _, _, error = visitor.request('/s/' + share['slug'], {'share_password': 'wrong'})
+        _, _, error = visitor.form('/s/' + share['slug'], {'share_password': 'wrong'})
         self.assertIn(b'aria-describedby="share-password-error"', error)
         self.assertIn(b'id="share-password-error" role="alert"', error)
 
@@ -83,7 +83,7 @@ class AdminShareTests:
         share = self.share(password='Old-Share!')
         visitor = type(self.client)(self.base)
         share_path = '/s/' + share['slug']
-        visitor.request(share_path, {'share_password': 'Old-Share!'})
+        visitor.form(share_path, {'share_password': 'Old-Share!'})
         self.assertIn(b'PHP83_MARKER', visitor.request(share_path)[2])
         admin = self.admin()
         path, fields = self.editor_fields(admin, share, password_mode='set', password='New-Share!', expires_at='2030-12-31T23:59')
@@ -97,7 +97,7 @@ class AdminShareTests:
         self.assertEqual(row['revision'], int(fields['revision']) + 1)
         self.assertNotIn('New-Share!', row['password_hash'])
         self.assertNotIn(b'PHP83_MARKER', visitor.request(share_path)[2])
-        self.assertEqual(visitor.request(share_path, {'share_password': 'New-Share!'})[0], 302)
+        self.assertEqual(visitor.form(share_path, {'share_password': 'New-Share!'})[0], 302)
         self.assertIn(b'PHP83_MARKER', visitor.request(share_path)[2])
         page = admin.request(path)[2]
         self.assertNotIn(b'New-Share!', page)

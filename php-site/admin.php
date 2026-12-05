@@ -15,10 +15,17 @@ if ($path === '/login') {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') check_csrf();
     if (current_user()) redirect('/dashboard');
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && !github_only()) {
+        $loginBucket = 'login:ip:' . trusted_client_ip_hash();
+        $loginGate = rate_limit_is_blocked($loginBucket, 10, 300);
+        if ($loginGate['blocked']) {
+            flash('error', 'Too many sign-in attempts. Please wait a few minutes and try again.');
+            redirect('/login');
+        }
         $stmt = db()->prepare('SELECT * FROM users WHERE username = ? AND role = "admin" AND disabled = 0 LIMIT 1');
         $stmt->execute([trim((string)($_POST['username'] ?? ''))]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$user || !password_verify((string)($_POST['password'] ?? ''), (string)$user['password_hash'])) {
+            rate_limit_hit($loginBucket, 10, 300);
             flash('error', 'Invalid username or password.');
             redirect('/login');
         }
@@ -62,8 +69,8 @@ if ($path === '/account') {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         check_csrf();
         $new = (string)($_POST['new_password'] ?? '');
-        if (strlen($new) < 6 || $new !== (string)($_POST['confirm_password'] ?? '')) {
-            flash('error', 'Use matching passwords with at least 6 characters.');
+        if (strlen($new) < 12 || strlen($new) > 72 || str_contains($new, "\0") || $new !== (string)($_POST['confirm_password'] ?? '')) {
+            flash('error', 'Use matching passwords between 12 and 72 characters.');
             redirect('/account');
         }
         if (!password_verify((string)($_POST['current_password'] ?? ''), (string)$user['password_hash'])) {
@@ -200,10 +207,28 @@ if ($path === '/admin/settings' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', 'Head HTML insertion must be at most 200 KB.');
         redirect('/admin#settings');
     }
+    $siteBaseUrl = trim((string)($_POST['site_base_url'] ?? ''));
+    if ($siteBaseUrl !== '') {
+        $parsedBase = parse_url($siteBaseUrl);
+        $baseScheme = strtolower((string)($parsedBase['scheme'] ?? ''));
+        if (
+            strlen($siteBaseUrl) > 2048
+            || !filter_var($siteBaseUrl, FILTER_VALIDATE_URL)
+            || !in_array($baseScheme, ['http', 'https'], true)
+            || empty($parsedBase['host'])
+            || isset($parsedBase['user']) || isset($parsedBase['pass'])
+            || isset($parsedBase['query']) || isset($parsedBase['fragment'])
+            || preg_match('/[\x00-\x1f\x7f\s"\'<>]/', $siteBaseUrl)
+        ) {
+            flash('error', 'Enter a valid HTTP or HTTPS site base URL without credentials, query, or fragment.');
+            redirect('/admin#settings');
+        }
+        $siteBaseUrl = rtrim($siteBaseUrl, '/');
+    }
     foreach ([
         'reader_home_url' => $home,
         'default_storage_limit_bytes' => (string)bytes_from_mb(max(0, (int)($_POST['default_storage_limit_mb'] ?? 0))),
-        'site_base_url' => trim((string)($_POST['site_base_url'] ?? '')),
+        'site_base_url' => $siteBaseUrl,
         'site_head_html' => $headHtml,
     ] as $key => $value) {
         set_setting($key, $value);

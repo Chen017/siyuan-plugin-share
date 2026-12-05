@@ -6,7 +6,11 @@ COPY scripts/minify-css.cjs /build/minify-css.cjs
 COPY php-site/assets/ /build/assets/
 RUN set -e; for f in app.js controls.js pdf-export.js pdf-text-layer.js celebration.js; do \
       ./node_modules/.bin/terser "assets/$f" --compress --mangle --output "assets/$f.min" && mv "assets/$f.min" "assets/$f"; \
-    done && node /build/minify-css.cjs assets/style.css assets/reader-style.css assets/controls.css assets/pdf-export.css assets/celebration.css
+    done \
+    && { for f in markdown-it.min.js markdown-it-task-lists.min.js markdown-it-emoji.min.js markdown-it-footnote.min.js markdown-it-deflist.min.js markdown-it-mark.min.js markdown-it-sub.min.js markdown-it-sup.min.js markdown-it-abbr.min.js markdown-it-ins.min.js markdown-it-container.min.js markdown-it-anchor.min.js; do \
+         cat "assets/vendor/$f"; printf '\n;\n'; \
+       done; } > assets/vendor/markdown-bundle.min.js \
+    && node /build/minify-css.cjs assets/style.css assets/reader-style.css assets/controls.css assets/pdf-export.css assets/celebration.css
 
 FROM php:8.3.36-fpm-alpine
 
@@ -44,6 +48,7 @@ WORKDIR /var/www/html
 
 # Copy app files with runtime owner
 COPY --chown=www-data:www-data php-site/ /var/www/html/
+RUN rm -f /var/www/html/Dockerfile
 COPY --from=asset-build --chown=www-data:www-data /build/assets/ /var/www/html/assets/
 # Hash the final bytes, so independent assets retain their cache keys across releases.
 RUN php -r '$root="/var/www/html/assets/"; $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)); $out=[]; foreach($it as $file) { if ($file->isFile()) { $path=substr($file->getPathname(), strlen($root)); $out[$path]=substr(hash_file("sha256", $file->getPathname()),0,16); } } file_put_contents($root.".asset-versions.json", json_encode($out));'
@@ -53,13 +58,19 @@ RUN php -r '$root="/var/www/html/assets/"; $it=new RecursiveIteratorIterator(new
 RUN find /var/www/html -type d -exec chmod 755 {} + \
     && find /var/www/html -type f -exec chmod 644 {} +
 
-# Configure PHP runtime limits
+# Configure PHP runtime limits and production hardening
 RUN set -eux; \
+    cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"; \
     { \
         echo "upload_max_filesize = 100M"; \
         echo "post_max_size = 100M"; \
         echo "memory_limit = 256M"; \
         echo "max_execution_time = 300"; \
+        echo "display_errors = Off"; \
+        echo "log_errors = On"; \
+        echo "expose_php = Off"; \
+        echo "session.use_strict_mode = 1"; \
+        echo "session.use_only_cookies = 1"; \
     } > /usr/local/etc/php/conf.d/uploads.ini \
     && printf "[www]\nclear_env = no\n" > /usr/local/etc/php-fpm.d/zz-env.conf
 
@@ -117,8 +128,8 @@ server {
         deny all;
     }
 
-    location ~* ^/(config\.php|config\.example\.php)$ {
-        deny all;
+    location ~* ^/(config\.php|config\.example\.php|Dockerfile)$ {
+        return 404;
     }
 
     location ~* \.db$ {
@@ -134,6 +145,7 @@ server {
     location /assets/ {
         try_files $uri =404;
         add_header Cache-Control $asset_cache_control;
+        add_header X-Content-Type-Options "nosniff" always;
     }
 
     # Existing files/directories are served directly, otherwise route to index.php
@@ -165,7 +177,8 @@ set -eu
 
 mkdir -p /var/www/html/storage /var/www/html/uploads /run/nginx /var/lib/nginx/tmp /var/log/nginx
 chown -R www-data:www-data /var/www/html/storage /var/www/html/uploads
-chmod -R 775 /var/www/html/storage /var/www/html/uploads
+chmod -R 750 /var/www/html/storage
+chmod -R 775 /var/www/html/uploads
 
 # Start both processes and keep their PIDs for signal forwarding.
 php-fpm --nodaemonize &

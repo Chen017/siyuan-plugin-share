@@ -484,7 +484,9 @@
 
         const linkText = document.createElement("span");
         linkText.className = "share-toc-text";
-        linkText.textContent = node.heading.textContent || "Untitled";
+        const headingLabel = (node.heading.textContent || "Untitled").trim() || "Untitled";
+        linkText.textContent = headingLabel;
+        link.title = headingLabel;
 
         if (section === "footnotes" && footnoteMeta) {
           const meta = footnoteMeta.get(node.heading);
@@ -3300,7 +3302,7 @@
           container.classList.add("is-navigating");
           readerAnnounce("Opening document…");
         }
-      }, 250);
+      }, 200);
       try {
         const targetUrl = new URL(url, window.location.href);
         targetUrl.searchParams.set("partial", "1");
@@ -3926,9 +3928,18 @@ const initImageViewer = () => {
     };
 
     const updateNav = () => {
-      const disabled = items.length <= 1;
-      if (prevBtn) prevBtn.disabled = disabled;
-      if (nextBtn) nextBtn.disabled = disabled;
+      const single = items.length <= 1;
+      if (prevBtn) {
+        prevBtn.disabled = single;
+        prevBtn.hidden = single;
+      }
+      if (nextBtn) {
+        nextBtn.disabled = single;
+        nextBtn.hidden = single;
+      }
+      if (thumbs) {
+        thumbs.hidden = single;
+      }
     };
 
     const updateView = () => {
@@ -5189,6 +5200,56 @@ const initImageViewer = () => {
       });
     };
 
+    const wrapResponsiveTables = (container) => {
+      if (document.body.classList.contains("pdf-export-preview") || document.body.classList.contains("pdf-export-embedded")) {
+        return;
+      }
+      container.querySelectorAll("table").forEach((table) => {
+        if (table.closest(".md-table-scroll, .code-block, .katex, .md-diagram")) return;
+        const parent = table.parentNode;
+        if (!parent) return;
+        const wrapper = document.createElement("div");
+        wrapper.className = "md-table-scroll";
+        parent.insertBefore(wrapper, table);
+        wrapper.appendChild(table);
+        table.querySelectorAll("th, td").forEach((cell) => {
+          const text = (cell.textContent || "").trim();
+          if (text.length > 0 && text.length <= 8 && !/\s/.test(text) && !cell.querySelector("img, svg, table, pre")) {
+            cell.setAttribute("data-short-cell", "1");
+          }
+        });
+      });
+    };
+
+    const fitWideInlineMath = (container) => {
+      if (document.body.classList.contains("pdf-export-preview") || document.body.classList.contains("pdf-export-embedded")) {
+        return;
+      }
+      const rootWidth = container.clientWidth;
+      if (!rootWidth) return;
+      container.querySelectorAll(".katex").forEach((node) => {
+        if (node.closest(".katex-display, .katex-block")) return;
+        node.classList.remove("is-wide-inline");
+        const host = node.closest("td, th, li, blockquote, p") || container;
+        const limit = Math.max(120, (host.clientWidth || rootWidth) - 4);
+        if (node.getBoundingClientRect().width > limit) {
+          node.classList.add("is-wide-inline");
+        }
+      });
+    };
+
+    let wideMathResizeTimer = 0;
+    const scheduleWideInlineMathRefit = () => {
+      window.clearTimeout(wideMathResizeTimer);
+      wideMathResizeTimer = window.setTimeout(() => {
+        document.querySelectorAll(".markdown-body[data-sps-rendered='1']").forEach((node) => fitWideInlineMath(node));
+      }, 120);
+    };
+    if (!window.__spsWideMathResizeBound) {
+      window.__spsWideMathResizeBound = true;
+      window.addEventListener("resize", scheduleWideInlineMathRefit, { passive: true });
+    }
+
     const wrapScrollableMedia = (container) => {
       const selector = "img, svg, canvas, iframe, embed, object, video";
       container.querySelectorAll(selector).forEach((el) => {
@@ -5480,10 +5541,12 @@ const initImageViewer = () => {
           }
           decorateCodeBlocks(target);
           wrapScrollableMedia(target);
+          wrapResponsiveTables(target);
           fitMarkdownIframes(target);
           initIframeFullscreen(target);
           fitMarkdownVideos(target);
           target.setAttribute("data-sps-rendered", "1");
+          requestAnimationFrame(() => fitWideInlineMath(target));
         };
         // Basic text and math are already visible. Diagram engines do not hold
         // up ordinary notes or cause a second whole-document Markdown render.

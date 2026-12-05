@@ -4122,6 +4122,7 @@ body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .share-page
 .kb-sidebar, .share-toc { border-radius: 0 !important; }
 body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) :is(.share-article, .kb-main > .kb-header) {
   max-width: 780px;
+  margin-inline: auto;
 }
 body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .kb-title {
   font-size: 34px; line-height: 1.25; letter-spacing: -.025em;
@@ -4142,8 +4143,10 @@ body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .kb-title-r
 .share-document-actions .button:hover { background: var(--surface-muted); }
 .kb-breadcrumbs { line-height: 1.6; font-size: .85rem; }
 .kb-breadcrumbs > * { min-width: 0; overflow-wrap: anywhere; }
-.kb-main.is-loading { opacity: 1; transition: none; }
-.kb-tree-item.is-pending { color: var(--muted); }
+.kb-main.is-loading { opacity: 1; transition: opacity var(--motion-feedback) ease; }
+.share-shell.is-navigating .kb-main.is-loading { opacity: .62; }
+.kb-tree:has(.kb-tree-item.is-pending) .kb-tree-item.is-active:not(.is-pending) { opacity: .55; }
+.kb-tree-item.is-pending { background: color-mix(in srgb, var(--reader-selected) 60%, transparent); color: var(--reader-selected-text); }
 .kb-tree-item.is-pending::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin: 7px 2px 0 auto; flex: 0 0 auto; }
 .reader-status:not(.sr-only) { color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -4353,7 +4356,7 @@ body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .notebook-w
 @media (min-width:961px) {
   .share-shell[data-share-doc-id=""] .kb-sidebar { margin-top: 0; }
   .kb-main:has(> .notebook-welcome) { padding-block: 20px; }
-  .notebook-welcome { min-height: max(420px, calc(100dvh - 180px)); }
+  .notebook-welcome { min-height: clamp(380px, calc(100dvh - 240px), 620px); }
 }
 @media (max-width:960px) {
   .reader-mobile-bar { padding: 4px 12px; background: var(--surface); gap: 16px; }
@@ -4657,6 +4660,44 @@ details[open] > summary::before { transform: rotate(45deg); }
 @media (max-width: 960px) {
   .share-toc-body, .share-toc-list { width: 100%; min-width: 0; max-width: 100%; }
   .share-toc-link, .share-toc-text { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (min-width: 961px) {
+  .share-toc-list, .share-toc-item, .share-toc-row, .share-toc-link { min-width: 0; max-width: 100%; }
+  .share-toc-link { overflow: hidden; }
+  .share-toc-text { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.image-viewer-nav[hidden], .image-viewer-thumbs[hidden] { display: none !important; }
+body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .md-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 16px 0;
+}
+body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .md-table-scroll > table {
+  margin: 0;
+  width: 100%;
+}
+body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .md-table-scroll :is(th, td)[data-short-cell] {
+  white-space: nowrap;
+}
+body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .markdown-body .katex.is-wide-inline {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  -webkit-overflow-scrolling: touch;
+}
+@media (prefers-color-scheme: dark) {
+  body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .markdown-body img:not(.sps-emoji):not([src^="emojis/" i]):not([src*="/emojis/" i]) {
+    filter: brightness(.88) contrast(1.02);
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    transition: filter var(--motion-feedback) ease;
+  }
+  body.layout-share:not(.pdf-export-preview):not(.pdf-export-embedded) .markdown-body img:not(.sps-emoji):not([src^="emojis/" i]):not([src*="/emojis/" i]):hover {
+    filter: brightness(.95);
+  }
 }
 @media (pointer: coarse) {
   .sps-select-trigger, .sps-select-option, .sps-date-trigger, .sps-control-panel button { min-height: 44px; }

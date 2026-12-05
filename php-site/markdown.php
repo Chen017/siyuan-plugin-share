@@ -651,8 +651,9 @@ function render_markdown(string $markdown): string {
 /** Build summaries before truncation, so formula boundaries cannot be lost. */
 function search_summary(string $markdown, string $query): string {
     $source = preg_replace('/\A---\s*\n.*?\n---\s*\n/s', '', $markdown);
+    $source = preg_replace('/\\\\\[[\s\S]*?\\\\\]|\\\\\([\s\S]*?\\\\\)/', ' Formula ', (string)$source);
     $plain = '';
-    $length = strlen($source);
+    $length = strlen((string)$source);
     for ($i = 0; $i < $length;) {
         if ($source[$i] === '\\' && $i + 1 < $length) { $plain .= substr($source, $i, 2); $i += 2; continue; }
         if ($source[$i] !== '$') { $plain .= $source[$i++]; continue; }
@@ -671,6 +672,9 @@ function search_summary(string $markdown, string $query): string {
     $plain = strip_tags($plain);
     $plain = preg_replace('/!\[[^\]]*\]\([^)]*\)/u', ' Image ', $plain);
     $plain = preg_replace('/\[([^\]]+)\]\([^)]*\)/u', '$1', $plain);
+    $plain = preg_replace('/\[\^[^\]]+\]:?/u', '', $plain);
+    $plain = preg_replace('/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/m', ' ', $plain);
+    $plain = preg_replace('/\|+/u', ' ', $plain);
     $plain = preg_replace('/[#*`~>]+/u', '', $plain);
     $plain = trim(preg_replace('/\s+/u', ' ', $plain));
     $position = mb_stripos($plain, $query);

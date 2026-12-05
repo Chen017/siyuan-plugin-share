@@ -47,18 +47,8 @@ if ($sessionDays <= 0) {
 $sessionLifetime = $sessionDays * 86400;
 ini_set('session.gc_maxlifetime', (string)$sessionLifetime);
 ini_set('session.cookie_lifetime', (string)$sessionLifetime);
-session_set_cookie_params(['lifetime' => $sessionLifetime, 'path' => '/', 'secure' => is_file($config['github_oauth_config']), 'httponly' => true, 'samesite' => 'Lax']);
-$earlyRequestPath = PHP_SAPI === 'cli' && empty($_SERVER['REQUEST_URI'])
-    ? '/'
-    : (parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
-$earlyScriptDir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? ''))), '/');
-if ($earlyScriptDir !== '' && $earlyScriptDir !== '/' && strpos($earlyRequestPath, $earlyScriptDir) === 0) {
-    $earlyRequestPath = substr($earlyRequestPath, strlen($earlyScriptDir)) ?: '/';
-}
-$isStatelessMcpRoute = (bool)preg_match('#^/(mcp|oauth/(token|revoke)|\.well-known/(oauth-|openid-))#', $earlyRequestPath);
-if (!$isStatelessMcpRoute) {
-    session_start();
-}
+ini_set('session.use_strict_mode', '1');
+ini_set('session.use_only_cookies', '1');
 date_default_timezone_set('Asia/Shanghai');
 
 require_once __DIR__ . '/vendor/Parsedown.php';
@@ -78,6 +68,50 @@ require_once __DIR__ . '/celebration.php';
 require_once __DIR__ . '/mcp-content.php';
 require_once __DIR__ . '/mcp-oauth.php';
 require_once __DIR__ . '/mcp-server.php';
+
+function request_is_https(): bool {
+    global $config;
+    if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
+        return true;
+    }
+    if (!empty($config['github_oauth_config']) && is_file((string)$config['github_oauth_config'])) {
+        return true;
+    }
+    $proto = strtolower(trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''), 2)[0]));
+    if ($proto === 'https') {
+        $peer = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $packedPeer = @inet_pton($peer);
+        if ($packedPeer !== false) {
+            try {
+                $trusted = array_map('inet_pton', pdf_export_settings()['trusted_proxies']);
+                if (in_array($packedPeer, $trusted, true)) {
+                    return true;
+                }
+            } catch (Throwable $ignored) {
+            }
+        }
+    }
+    return false;
+}
+
+$earlyRequestPath = PHP_SAPI === 'cli' && empty($_SERVER['REQUEST_URI'])
+    ? '/'
+    : (parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+$earlyScriptDir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? ''))), '/');
+if ($earlyScriptDir !== '' && $earlyScriptDir !== '/' && strpos($earlyRequestPath, $earlyScriptDir) === 0) {
+    $earlyRequestPath = substr($earlyRequestPath, strlen($earlyScriptDir)) ?: '/';
+}
+$isStatelessMcpRoute = (bool)preg_match('#^/(mcp|oauth/(token|revoke)|\.well-known/(oauth-|openid-))#', $earlyRequestPath);
+if (!$isStatelessMcpRoute && !(PHP_SAPI === 'cli' && defined('SIYUAN_CLI_BOOTSTRAP_ONLY'))) {
+    session_set_cookie_params([
+        'lifetime' => $sessionLifetime,
+        'path' => '/',
+        'secure' => request_is_https(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    session_start();
+}
 
 function trusted_client_ip_hex(): string {
     $settings = pdf_export_settings();
@@ -107,6 +141,29 @@ function trusted_client_ip_hash(): string {
     return hash('sha256', trusted_client_ip_hex());
 }
 
+function rate_limit_is_blocked(string $bucketKey, int $limit, int $windowSeconds): array {
+    $now = time();
+    $stmt = db()->prepare('SELECT window_start, count FROM oauth_rate_limits WHERE bucket_key = :k LIMIT 1');
+    $stmt->execute([':k' => $bucketKey]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        return ['blocked' => false, 'retry_after' => 0];
+    }
+    $windowStart = (int)$row['window_start'];
+    if (($now - $windowStart) >= $windowSeconds) {
+        return ['blocked' => false, 'retry_after' => 0];
+    }
+    $count = (int)$row['count'];
+    if ($count >= $limit) {
+        return ['blocked' => true, 'retry_after' => max(1, ($windowStart + $windowSeconds) - $now)];
+    }
+    return ['blocked' => false, 'retry_after' => 0];
+}
+
+function rate_limit_hit(string $bucketKey, int $limit, int $windowSeconds = 60, int $cost = 1): array {
+    return mcp_rate_limit_check($bucketKey, $limit, $windowSeconds, $cost);
+}
+
 function base_path(): string {
     $script = $_SERVER['SCRIPT_NAME'] ?? '';
     $dir = str_replace('\\', '/', dirname($script));
@@ -125,8 +182,9 @@ function base_url(): string {
     if ($customBaseUrl !== null && $customBaseUrl !== '') {
         return $customBaseUrl;
     }
-    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+    $scheme = request_is_https() ? 'https' : 'http';
+    $rawHost = trim((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $host = preg_match('/^(?:\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+)(?::\d{1,5})?$/D', $rawHost) ? $rawHost : 'localhost';
     return $scheme . '://' . $host . base_path();
 }
 
@@ -376,6 +434,13 @@ function render_page(string $title, string $content, ?array $user = null, string
     $navKey = (string)($options['nav'] ?? '');
     $showCelebration = celebration_should_render($layout, $options);
     $celebrationPreview = $showCelebration && celebration_is_preview_request();
+    if (!headers_sent()) {
+        header('X-Content-Type-Options: nosniff');
+        if ($layout === 'auth' || ($user !== null && $layout !== 'share')) {
+            header('X-Frame-Options: DENY');
+            header("Content-Security-Policy: frame-ancestors 'none'");
+        }
+    }
     echo "<!doctype html>";
     $pageLanguage = 'en';
     echo "<html lang='{$pageLanguage}'>";
@@ -400,9 +465,11 @@ function render_page(string $title, string $content, ?array $user = null, string
     echo "<link rel='stylesheet' href='" . htmlspecialchars(site_asset_url('controls.css'), ENT_QUOTES, 'UTF-8') . "'>";
     $styleUrl = htmlspecialchars(site_asset_url($layout === 'share' ? 'reader-style.css' : 'style.css'), ENT_QUOTES, 'UTF-8');
     echo "<link rel='stylesheet' href='{$styleUrl}'>";
-    $siteHeadHtml = (string)get_setting('site_head_html', '');
-    if ($siteHeadHtml !== '') {
-        echo $siteHeadHtml;
+    if (in_array($layout, ['share', 'public'], true)) {
+        $siteHeadHtml = (string)get_setting('site_head_html', '');
+        if ($siteHeadHtml !== '') {
+            echo $siteHeadHtml;
+        }
     }
     if ($layout === 'share') {
         echo "<style id='sps-share-font-force'>body.layout-share .markdown-body,body.layout-share .markdown-body :where(p,li,a,strong,em,del,mark,h1,h2,h3,h4,h5,h6,blockquote,td,th){font-family:var(--font-markdown) !important;}</style>";
@@ -479,18 +546,22 @@ function render_page(string $title, string $content, ?array $user = null, string
 
     // Core Markdown is ready before app.js; large diagram engines load only on demand.
     if ($includeMarkdown) {
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-task-lists.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-emoji.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-footnote.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-deflist.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-mark.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-sub.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-sup.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-abbr.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-ins.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-container.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
-        echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-anchor.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+        if (is_file(__DIR__ . '/assets/vendor/markdown-bundle.min.js')) {
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-bundle.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+        } else {
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-task-lists.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-emoji.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-footnote.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-deflist.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-mark.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-sub.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-sup.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-abbr.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-ins.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-container.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+            echo "<script defer src='" . htmlspecialchars(site_asset_url('vendor/markdown-it-anchor.min.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
+        }
     }
     echo "<script defer src='" . htmlspecialchars(site_asset_url('controls.js'), ENT_QUOTES, 'UTF-8') . "'></script>";
     $appJsUrl = htmlspecialchars(site_asset_url('app.js'), ENT_QUOTES, 'UTF-8');
@@ -699,24 +770,31 @@ function handle_share_search(string $slug): void {
         api_response(403, null, 'Enter the share password first');
     }
     $q = trim((string)($_GET['q'] ?? ''));
-    if (mb_strlen($q) < 1) {
+    if (mb_strlen($q, 'UTF-8') < 1) {
         api_response(200, ['results' => []]);
+    }
+    $searchLimit = rate_limit_hit('share_search:' . trusted_client_ip_hash(), 60, 60);
+    if (!$searchLimit['allowed']) {
+        header('Retry-After: ' . (string)$searchLimit['retry_after']);
+        api_response(429, null, 'Too many search requests. Please wait a moment and try again.');
     }
     if (!share_read_access_allowed((int)$share['id'])) {
         api_response(403, null, 'Share access changed');
     }
+    $q = mb_substr($q, 0, 200, 'UTF-8');
     $pdo = db();
     $shareId = (int)$share['id'];
     $words = preg_split('/\s+/u', $q, -1, PREG_SPLIT_NO_EMPTY);
     if (empty($words)) {
         api_response(200, ['results' => []]);
     }
+    $words = array_slice($words, 0, 8);
     $wordConditions = [];
     $params = [':sid' => $shareId];
     foreach ($words as $i => $word) {
         $pk = ':qw' . $i;
-        $likeVal = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $word) . '%';
-        $wordConditions[] = "(title LIKE {$pk} ESCAPE \"\\\" OR markdown LIKE {$pk} ESCAPE \"\\\")";
+        $likeVal = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $word) . '%';
+        $wordConditions[] = "(title LIKE {$pk} ESCAPE '\\' OR markdown LIKE {$pk} ESCAPE '\\')";
         $params[$pk] = $likeVal;
     }
     $firstWord = $words[0];

@@ -1,3 +1,5 @@
+body.layout-share.pdf-export-preview:not(.pdf-export-embedded) .share-page { display: flex; flex-direction: column; min-height: 100dvh; }
+body.layout-share.pdf-export-preview:not(.pdf-export-embedded) .pdf-export-panel { flex: 1 0 auto; width: 100%; }
 .pdf-export-panel { max-width: 780px; margin: 32px auto; padding: 24px; }
 .pdf-export-panel form { display: grid; gap: 20px; margin: 24px 0; }
 .pdf-export-panel label { display: block; }
@@ -68,7 +70,7 @@ body.pdf-export-embedded { margin: 0 !important; padding: 0 !important; min-heig
 .pdf-download-document .markdown-body::after { content: none !important; display: none !important; }
 .pdf-download-document :is(.code-header, .markdown-source, .sps-block-ref-action, .sps-footnote-action) { display: none !important; }
 body.layout-share.pdf-export-preview .pdf-download-document .markdown-body :is(hr.footnotes-sep, .footnotes, .markdown-footnotes) { display: block !important; }
-.pdf-download-document :is(.media-scroll, .code-body, .code-block, pre, .katex-display) { overflow: visible !important; max-height: none !important; }
+.pdf-download-document :is(.media-scroll, .md-table-scroll, .code-body, .code-block, pre, .katex-display) { overflow: visible !important; max-height: none !important; }
 .pdf-download-document :is(pre, code) { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }
 .pdf-download-document table { display: table !important; width: 100%; table-layout: fixed; }
 .pdf-download-document :is(th, td) { overflow-wrap: anywhere; }
