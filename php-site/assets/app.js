@@ -25,12 +25,32 @@
     clearTimeout(treeEmphasisTimers.get(panel));
     treeEmphasisTimers.delete(panel);
     panel.classList.remove("is-tree-emphasized");
+    panel.querySelectorAll(".is-tree-row-emphasized").forEach((row) => {
+      row.classList.remove("is-tree-row-emphasized");
+      row.style.removeProperty("--tree-emphasis-delay");
+    });
+    const candidates = Array.from(panel.querySelectorAll(".kb-tree-row"));
+    const rawRows = candidates.length
+      ? candidates
+      : Array.from(panel.querySelectorAll(".kb-tree-item, .kb-tree-folder"));
+    const visibleRows = rawRows
+      .filter((row) => !row.closest("[hidden]") && !row.closest(".kb-tree-node.is-collapsed > .kb-tree-children"))
+      .slice(0, 8);
     void panel.offsetWidth;
     panel.classList.add("is-tree-emphasized");
+    visibleRows.forEach((row, index) => {
+      row.style.setProperty("--tree-emphasis-delay", `${index * 35}ms`);
+      row.classList.add("is-tree-row-emphasized");
+    });
+    const duration = 680 + visibleRows.length * 35;
     treeEmphasisTimers.set(panel, window.setTimeout(() => {
       treeEmphasisTimers.delete(panel);
       panel.classList.remove("is-tree-emphasized");
-    }, 980));
+      visibleRows.forEach((row) => {
+        row.classList.remove("is-tree-row-emphasized");
+        row.style.removeProperty("--tree-emphasis-delay");
+      });
+    }, duration));
   };
   let readerTooltipsReady = false;
   const initReaderTooltips = () => {

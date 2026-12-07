@@ -111,8 +111,12 @@ const payload = title => ({ok: true, json: async () => ({code: 0, data: {html: m
     assert.equal(open.getAttribute('aria-expanded'), 'true');
     const treePanel = p.doc.querySelector('[data-share-panel="tree"]');
     const firstNode = p.doc.querySelector('.kb-tree-node[data-tree-key="doc:a"]');
+    const visibleItem = firstNode.querySelector('[data-doc-id="a"]');
+    const hiddenChild = firstNode.querySelector('[data-doc-id="b"]');
     assert.equal(p.doc.activeElement, treePanel, 'Browse focuses the document tree container');
     assert(treePanel.classList.contains('is-tree-emphasized'), 'Browse emphasizes the document tree');
+    assert(visibleItem.classList.contains('is-tree-row-emphasized'), 'Browse highlights visible tree rows');
+    assert(!hiddenChild.classList.contains('is-tree-row-emphasized'), 'Browse does not highlight hidden descendants inside collapsed folders');
     assert(firstNode.classList.contains('is-collapsed'), 'Browse does not expand collapsed folders');
     assert.equal(firstNode.querySelector('.kb-tree-toggle').getAttribute('aria-expanded'), 'false');
     assert(!p.doc.activeElement.matches('[data-share-search-input]'));
