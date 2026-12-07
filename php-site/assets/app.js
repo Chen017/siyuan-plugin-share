@@ -3592,6 +3592,27 @@
     timer = setTimeout(poll, 3000);
   };
 
+  const initStorageCleanup = () => {
+    const forms = document.querySelectorAll('form[data-storage-cleanup-form]');
+    if (!forms.length) return;
+    forms.forEach(form => {
+      const boxes = [...form.querySelectorAll('input[type="checkbox"][name="asset_ids[]"]')];
+      const countEl = form.querySelector('[data-storage-cleanup-count]');
+      const submitBtn = form.querySelector('[data-storage-cleanup-submit]');
+      const selectAllBtn = form.querySelector('[data-storage-cleanup-select-all]');
+      const clearBtn = form.querySelector('[data-storage-cleanup-clear]');
+      const sync = () => {
+        const selected = boxes.filter(box => box.checked).length;
+        if (countEl) countEl.textContent = `${selected} selected`;
+        if (submitBtn) submitBtn.disabled = selected === 0;
+      };
+      boxes.forEach(box => box.addEventListener('change', sync));
+      selectAllBtn?.addEventListener('click', () => { boxes.forEach(box => { box.checked = true; }); sync(); });
+      clearBtn?.addEventListener('click', () => { boxes.forEach(box => { box.checked = false; }); sync(); });
+      sync();
+    });
+  };
+
   const initUnsavedEdits = () => {
     if (!document.body.classList.contains('layout-app')) return;
     const forms = [...document.querySelectorAll('form.settings-form')];
@@ -7475,6 +7496,7 @@ const initImageViewer = () => {
     button.textContent = visible ? 'Hide password' : 'Show password';
   });
   initImageCompression();
+  initStorageCleanup();
   initUnsavedEdits();
   if (document.querySelector("form[data-confirm-message]")) initFormConfirm();
 

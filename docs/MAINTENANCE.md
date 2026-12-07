@@ -42,6 +42,12 @@ GitHub OAuth 使用服务端私有 JSON 文件 `/run/siyuan-share/github-oauth.j
 - **维护入口**：`php scripts/compress-images.php /path/to/php-site --limit=20` 使用同一套任务锁及处理循环，`--limit` 范围 1–1000；退出码 1 表示未全部处理成功或已有任务。它直接使用真实应用入口，不依赖测试生成的 `bootstrap.php`。工具只允许可信本机操作者使用。
 - **界面规范**：面板复用现有 `card`、`settings-form`、按钮及语义颜色，保持纯英文；进度用具名 `progress` 与 live status，轮询不重载整页，不丢弃其他设置的未保存输入。连接异常有可见反馈。
 
+### 存储巡检与未引用资源清理
+
+- **分级隔离**：`/admin` 中的 `Storage maintenance` 与 `storage-cleanup.php` 将可清理项分为三类：A 类（未在 `share_assets` 引用的物理孤儿文件、无主分享目录、过期 `chunks`/`staging`/`share_uploads` 及过期空闲 `.locks/*.lock`）可安全清理；B 类（未删除分享中 `share_docs` 正文、`icon` 与自定义 `:emoji:` 均未引用的 `share_assets`）仅展示列表供管理员勾选并二次确认后删除；C 类（断链数据库记录与软删除回收站占用）提供只读诊断及断链元数据清理。
+- **引用识别与并发保护**：逻辑引用同时覆盖 Markdown/HTML URL、URL 解码、`share_docs.icon`、自定义 `:emoji:` 解析及保守字面匹配，软删除分享（`deleted_at IS NOT NULL`）不纳入 B 类清理。物理清理遵循冷却期（默认 30 分钟，`--grace` 可覆盖；锁文件默认 24 小时，`--lock-ttl` 可覆盖）、`lock_upload_session` 互斥与删前二次查库；逻辑/断链删除使用 `ShareFileWrite` / SQLite `BEGIN IMMEDIATE` 事务校验 `shares.revision` 后提交，并同步重算分享与用户配额，共享同一 `file_path` 的跨分享文件不会误删。
+- **维护入口**：`php scripts/cleanup-storage.php /path/to/php-site --inspect` 输出并保存巡检报告，`--clean-physical` 仅执行安全的 A 类物理清理。巡检结果保存在 `storage/storage-cleanup-report.json`，不修改 SQLite 表结构。
+
 ## 开发、测试与构建
 
 需要 Git、Python 3.11、Node.js 24、PHP 8.3（含 PDO SQLite 等扩展）；容器测试另需 Docker Engine/Compose。DOM 与 PDF 验证依赖隔离安装，不要求在仓库根目录增加 Node 应用：

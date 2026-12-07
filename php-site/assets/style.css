@@ -4577,6 +4577,26 @@ body.layout-app .admin-shares .share-title-cell { min-width: 200px; max-width: 3
 #image-compression details { margin-block: 12px; }
 #image-compression .button { max-width: 100%; white-space: normal; }
 
+/* Storage maintenance & unreferenced asset cleanup (administrator-only). */
+.storage-cleanup-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+.storage-cleanup-group { padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--border); display: grid; gap: 12px; }
+.storage-cleanup-group__header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.storage-cleanup-group__header h3 { margin: 0 0 4px; font-size: .95rem; font-weight: 600; color: var(--text); }
+.storage-cleanup-group__header p.muted { margin: 0; font-size: .8125rem; line-height: 1.6; }
+.storage-cleanup-table-box { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.storage-cleanup-scroll { max-height: 320px; overflow: auto; }
+body.layout-app .storage-cleanup-table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+body.layout-app .storage-cleanup-table :is(th, td) { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+body.layout-app .storage-cleanup-table th { background: var(--surface-muted); color: var(--muted); font-size: .75rem; font-weight: 600; position: sticky; top: 0; z-index: 2; }
+body.layout-app .storage-cleanup-table tbody tr:last-child td { border-bottom: 0; }
+body.layout-app .storage-cleanup-table :is(th.num, td.num) { text-align: right; white-space: nowrap; }
+body.layout-app .storage-cleanup-table :is(th.col-check, td.col-check) { width: 38px; text-align: center; }
+.storage-cleanup-table td.col-check input { width: 16px; height: 16px; accent-color: var(--primary); margin: 0; }
+.storage-cleanup-path code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; overflow-wrap: anywhere; }
+.storage-cleanup-sub { display: block; color: var(--muted); font-size: .75rem; }
+.storage-cleanup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.storage-cleanup-actions [data-storage-cleanup-submit] { margin-left: auto; }
+
 /* MCP OAuth, usage statistics, and debug logs */
 .mcp-endpoint-row { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
 .mcp-endpoint-row .input { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8125rem; }

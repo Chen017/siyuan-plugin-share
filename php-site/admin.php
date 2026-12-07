@@ -181,6 +181,7 @@ if ($path === '/admin') {
     $content .= '<div class="code-setting-editor"><label class="sr-only" for="site-head-html">Head HTML insertion</label><textarea class="input code-input" id="site-head-html" name="site_head_html" rows="5" placeholder="&lt;meta ...&gt; or &lt;link ...&gt;">' . htmlspecialchars($headHtml, ENT_QUOTES, 'UTF-8') . '</textarea></div></details>';
     $content .= '</section><div class="settings-actions"><button class="button primary" type="submit">Save settings</button></div></form></div>';
     $content .= render_image_compression_admin_section();
+    $content .= render_storage_cleanup_admin_section();
     $content .= render_pdf_export_settings();
     $key = (string)($_SESSION['api_key_plain'] ?? '');
     unset($_SESSION['api_key_plain']);
@@ -280,6 +281,122 @@ if ($path === '/admin/images/status' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $stats = get_image_compression_stats(db());
     $task = get_background_compression_status();
     api_response(200, array_merge($stats, ['background_task' => $task]));
+}
+
+if ($path === '/admin/storage-cleanup/report' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    require_admin();
+    header('Cache-Control: no-store');
+    api_response(200, [
+        'overview' => get_storage_cleanup_overview(db()),
+        'report' => storage_cleanup_load_report(),
+    ]);
+}
+
+if ($path === '/admin/storage-cleanup/inspect' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_admin();
+    check_csrf();
+    $report = run_storage_cleanup_inspection(db(), [], true);
+    $physicalCount = (int)($report['physical']['item_count'] ?? 0);
+    $unreferencedCount = count($report['unreferenced_assets'] ?? []);
+    $brokenCount = count($report['broken_assets'] ?? []);
+    $message = sprintf(
+        'Inspection completed: %d physical orphan/temp item(s), %d unreferenced attachment(s), %d broken record(s).',
+        $physicalCount,
+        $unreferencedCount,
+        $brokenCount
+    );
+    flash('info', $message);
+    if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
+        api_response(200, ['message' => $message, 'report' => $report]);
+    }
+    redirect('/admin#storage-cleanup');
+}
+
+if ($path === '/admin/storage-cleanup/clean-physical' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_admin();
+    check_csrf();
+    $res = clean_storage_physical(db());
+    $removed = (int)$res['deleted_uploads'] + (int)$res['deleted_temp_dirs'] + (int)$res['deleted_orphan_files'] + (int)$res['deleted_locks'];
+    $message = $removed > 0
+        ? sprintf('Removed %d physical item(s) and reclaimed %s.', $removed, format_bytes((float)$res['freed_bytes']))
+        : 'No expired physical garbage was eligible for removal.';
+    flash('info', $message);
+    if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
+        api_response(200, array_merge(['message' => $message], $res));
+    }
+    redirect('/admin#storage-cleanup');
+}
+
+if ($path === '/admin/storage-cleanup/clean-unreferenced' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_admin();
+    check_csrf();
+    $rawIds = $_POST['asset_ids'] ?? [];
+    $assetIds = is_array($rawIds) ? array_values(array_filter(array_map('intval', $rawIds), static fn(int $id): bool => $id > 0)) : [];
+    if (empty($assetIds)) {
+        flash('error', 'Select at least one unreferenced attachment to delete.');
+        if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
+            api_response(400, null, 'Select at least one unreferenced attachment to delete.');
+        }
+        redirect('/admin#storage-cleanup');
+    }
+    $expectedRevisions = [];
+    if (is_array($_POST['revisions'] ?? null)) {
+        foreach ($_POST['revisions'] as $sid => $rev) {
+            if (is_numeric($sid) && is_numeric($rev)) {
+                $expectedRevisions[(int)$sid] = (int)$rev;
+            }
+        }
+    }
+    $res = clean_storage_unreferenced_assets(db(), $assetIds, $expectedRevisions, true);
+    $parts = [sprintf('Deleted %d unreferenced attachment(s) (%s).', (int)$res['deleted_count'], format_bytes((float)$res['freed_bytes']))];
+    if ((int)$res['skipped_referenced'] > 0) {
+        $parts[] = (int)$res['skipped_referenced'] . ' skipped (now referenced).';
+    }
+    if ((int)$res['skipped_conflict'] > 0) {
+        $parts[] = (int)$res['skipped_conflict'] . ' skipped (share updated; re-inspect first).';
+    }
+    $message = implode(' ', $parts);
+    flash((int)$res['deleted_count'] > 0 ? 'info' : 'error', $message);
+    if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
+        api_response(200, array_merge(['message' => $message], $res));
+    }
+    redirect('/admin#storage-cleanup');
+}
+
+if ($path === '/admin/storage-cleanup/clean-broken' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_admin();
+    check_csrf();
+    $rawIds = $_POST['asset_ids'] ?? [];
+    $assetIds = is_array($rawIds) ? array_values(array_filter(array_map('intval', $rawIds), static fn(int $id): bool => $id > 0)) : [];
+    if (empty($assetIds)) {
+        flash('error', 'Select at least one broken record to remove.');
+        if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
+            api_response(400, null, 'Select at least one broken record to remove.');
+        }
+        redirect('/admin#storage-cleanup');
+    }
+    $expectedRevisions = [];
+    if (is_array($_POST['revisions'] ?? null)) {
+        foreach ($_POST['revisions'] as $sid => $rev) {
+            if (is_numeric($sid) && is_numeric($rev)) {
+                $expectedRevisions[(int)$sid] = (int)$rev;
+            }
+        }
+    }
+    $res = clean_storage_broken_assets(db(), $assetIds, $expectedRevisions, true);
+    $parts = [sprintf('Removed %d broken attachment record(s).', (int)$res['deleted_count'])];
+    if ((int)$res['skipped_existing'] > 0) {
+        $parts[] = (int)$res['skipped_existing'] . ' skipped (file exists on disk).';
+    }
+    if ((int)$res['skipped_conflict'] > 0) {
+        $parts[] = (int)$res['skipped_conflict'] . ' skipped (share updated; re-inspect first).';
+    }
+    $message = implode(' ', $parts);
+    flash((int)$res['deleted_count'] > 0 ? 'info' : 'error', $message);
+    if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
+        api_response(200, array_merge(['message' => $message], $res));
+    }
+    redirect('/admin#storage-cleanup');
 }
 
 if (in_array($path, ['/admin/share-delete', '/admin/share-restore', '/admin/share-hard-delete'], true) && $_SERVER['REQUEST_METHOD'] === 'POST') {
