@@ -19,6 +19,219 @@
       if (interfaceAnimations.get(element) === animation) interfaceAnimations.delete(element);
     };
   };
+  const treeEmphasisTimers = new WeakMap();
+  const emphasizeTreePanel = (panel) => {
+    if (!panel) return;
+    clearTimeout(treeEmphasisTimers.get(panel));
+    treeEmphasisTimers.delete(panel);
+    panel.classList.remove("is-tree-emphasized");
+    void panel.offsetWidth;
+    panel.classList.add("is-tree-emphasized");
+    treeEmphasisTimers.set(panel, window.setTimeout(() => {
+      treeEmphasisTimers.delete(panel);
+      panel.classList.remove("is-tree-emphasized");
+    }, 980));
+  };
+  let readerTooltipsReady = false;
+  const initReaderTooltips = () => {
+    if (readerTooltipsReady || !document.body.classList.contains("layout-share")) return;
+    readerTooltipsReady = true;
+    let tooltip = document.getElementById("sps-ui-tooltip");
+    if (!tooltip) {
+      tooltip = document.createElement("div");
+      tooltip.id = "sps-ui-tooltip";
+      tooltip.className = "sps-tooltip";
+      tooltip.setAttribute("role", "tooltip");
+      tooltip.hidden = true;
+      document.body.appendChild(tooltip);
+    }
+
+    let activeTarget = null;
+    let showTimer = null;
+    let pointerY = null;
+    let lastPointerDownAt = 0;
+    let lastTouchAt = 0;
+
+    const isTooltipEligible = (target) => {
+      if (!target || !target.isConnected) return false;
+      const text = (target.dataset.spsTooltip || "").trim();
+      if (!text) return false;
+      if (target.classList.contains("is-dragging")) return false;
+      if (target.closest("[hidden], [inert]")) return false;
+      if (target.dataset.spsTooltipOverflow === "1") {
+        const textEl = target.querySelector(".kb-tree-label, .share-toc-text") || target;
+        const truncated = (textEl.scrollWidth - textEl.clientWidth) > 1 || (textEl.scrollHeight - textEl.clientHeight) > 1;
+        if (!truncated) return false;
+      }
+      return true;
+    };
+
+    const detachDescribedBy = (target) => {
+      if (!target) return;
+      const prev = target.dataset.spsPrevDescribedby;
+      if (prev !== undefined) {
+        if (prev === "") target.removeAttribute("aria-describedby");
+        else target.setAttribute("aria-describedby", prev);
+        delete target.dataset.spsPrevDescribedby;
+      } else {
+        const current = (target.getAttribute("aria-describedby") || "")
+          .split(/\s+/)
+          .filter((token) => token && token !== tooltip.id);
+        if (current.length) target.setAttribute("aria-describedby", current.join(" "));
+        else target.removeAttribute("aria-describedby");
+      }
+    };
+
+    const attachDescribedBy = (target) => {
+      if (!target) return;
+      const existing = target.getAttribute("aria-describedby") || "";
+      if (target.dataset.spsPrevDescribedby === undefined) {
+        target.dataset.spsPrevDescribedby = existing;
+      }
+      const tokens = existing.split(/\s+/).filter(Boolean);
+      if (!tokens.includes(tooltip.id)) tokens.push(tooltip.id);
+      target.setAttribute("aria-describedby", tokens.join(" "));
+    };
+
+    const positionTooltip = (target) => {
+      const rect = target.getBoundingClientRect();
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+      const tipRect = tooltip.getBoundingClientRect();
+      const tipW = tipRect.width || tooltip.offsetWidth || 180;
+      const tipH = tipRect.height || tooltip.offsetHeight || 32;
+      const pad = 12;
+      let left;
+      let top;
+
+      if (target.classList.contains("reader-sidebar-resizer")) {
+        left = Math.min(vw - tipW - pad, Math.max(pad, rect.right + 10));
+        const anchorY = Number.isFinite(pointerY)
+          ? pointerY - tipH / 2
+          : rect.top + rect.height / 2 - tipH / 2;
+        top = Math.min(vh - tipH - pad, Math.max(pad, anchorY));
+      } else if (target.dataset.spsTooltipOverflow === "1") {
+        const labelEl = target.querySelector(".kb-tree-label, .share-toc-text") || target;
+        const labelRect = labelEl.getBoundingClientRect();
+        const rawLeft = labelRect.width > 0 ? labelRect.left : rect.left;
+        left = Math.min(vw - tipW - pad, Math.max(pad, rawLeft));
+        const spaceBelow = vh - pad - (rect.bottom + 6);
+        const spaceAbove = rect.top - 6 - pad;
+        if (tipH > spaceBelow && spaceAbove >= spaceBelow) {
+          top = Math.max(pad, rect.top - tipH - 6);
+        } else {
+          top = Math.min(vh - tipH - pad, Math.max(pad, rect.bottom + 6));
+        }
+      } else {
+        left = Math.min(vw - tipW - pad, Math.max(pad, rect.left + rect.width / 2 - tipW / 2));
+        const spaceBelow = vh - pad - (rect.bottom + 8);
+        const spaceAbove = rect.top - 8 - pad;
+        if (tipH > spaceBelow && spaceAbove >= spaceBelow) {
+          top = Math.max(pad, rect.top - tipH - 8);
+        } else {
+          top = Math.min(vh - tipH - pad, Math.max(pad, rect.bottom + 8));
+        }
+      }
+
+      tooltip.style.left = `${Math.round(left)}px`;
+      tooltip.style.top = `${Math.round(top)}px`;
+    };
+
+    const hideTooltip = () => {
+      clearTimeout(showTimer);
+      showTimer = null;
+      if (activeTarget) {
+        detachDescribedBy(activeTarget);
+        activeTarget = null;
+      }
+      tooltip.classList.remove("is-visible");
+      tooltip.hidden = true;
+      tooltip.textContent = "";
+    };
+
+    const showTooltip = (target) => {
+      clearTimeout(showTimer);
+      showTimer = null;
+      if (!isTooltipEligible(target)) {
+        hideTooltip();
+        return;
+      }
+      if (activeTarget && activeTarget !== target) {
+        detachDescribedBy(activeTarget);
+      }
+      activeTarget = target;
+      tooltip.textContent = (target.dataset.spsTooltip || "").trim();
+      tooltip.hidden = false;
+      positionTooltip(target);
+      attachDescribedBy(target);
+      tooltip.classList.add("is-visible");
+    };
+
+    const scheduleShow = (target, delay) => {
+      clearTimeout(showTimer);
+      showTimer = null;
+      if (!isTooltipEligible(target)) {
+        if (activeTarget !== target) hideTooltip();
+        return;
+      }
+      if (delay <= 0) {
+        showTooltip(target);
+        return;
+      }
+      showTimer = window.setTimeout(() => showTooltip(target), delay);
+    };
+
+    document.addEventListener("pointerdown", (event) => {
+      lastPointerDownAt = Date.now();
+      if (event.pointerType === "touch") lastTouchAt = lastPointerDownAt;
+      hideTooltip();
+    });
+    document.addEventListener("mouseover", (event) => {
+      if (Date.now() - lastTouchAt < 800) return;
+      const target = event.target?.closest?.("[data-sps-tooltip]");
+      if (!target) return;
+      if (event.relatedTarget && target.contains(event.relatedTarget)) return;
+      if (Number.isFinite(event.clientY)) pointerY = event.clientY;
+      scheduleShow(target, !tooltip.hidden ? 80 : 260);
+    });
+    document.addEventListener("mousemove", (event) => {
+      if (Number.isFinite(event.clientY)) pointerY = event.clientY;
+      if (activeTarget && !tooltip.hidden && activeTarget.classList.contains("reader-sidebar-resizer")) {
+        if (activeTarget.classList.contains("is-dragging")) {
+          hideTooltip();
+        } else {
+          positionTooltip(activeTarget);
+        }
+      }
+    });
+    document.addEventListener("mouseout", (event) => {
+      const target = event.target?.closest?.("[data-sps-tooltip]");
+      if (!target) return;
+      if (event.relatedTarget && target.contains(event.relatedTarget)) return;
+      if (target === activeTarget || showTimer !== null) hideTooltip();
+    });
+    document.addEventListener("focusin", (event) => {
+      if (Date.now() - lastPointerDownAt < 300) return;
+      const target = event.target?.closest?.("[data-sps-tooltip]");
+      if (!target) return;
+      pointerY = null;
+      scheduleShow(target, 0);
+    });
+    document.addEventListener("focusout", (event) => {
+      const target = event.target?.closest?.("[data-sps-tooltip]");
+      if (!target || target !== activeTarget) return;
+      if (event.relatedTarget && target.contains(event.relatedTarget)) return;
+      hideTooltip();
+    });
+    document.addEventListener("click", hideTooltip);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hideTooltip();
+    });
+    window.addEventListener("scroll", hideTooltip, {capture: true, passive: true});
+    window.addEventListener("resize", hideTooltip, {passive: true});
+    window.addEventListener("blur", hideTooltip);
+    window.addEventListener("sps:share-dynamic-ready", hideTooltip);
+  };
   const readerAnnounce = (message) => {
     const status = document.querySelector("[data-reader-status]");
     if (status) status.textContent = message;
@@ -486,7 +699,8 @@
         linkText.className = "share-toc-text";
         const headingLabel = (node.heading.textContent || "Untitled").trim() || "Untitled";
         linkText.textContent = headingLabel;
-        link.title = headingLabel;
+        link.dataset.spsTooltip = headingLabel;
+        link.dataset.spsTooltipOverflow = "1";
 
         if (section === "footnotes" && footnoteMeta) {
           const meta = footnoteMeta.get(node.heading);
@@ -2003,15 +2217,27 @@
     const registryHtml = footnotePayload.registryHtml || "";
     const initialHtml = `${renderedContent}${registryHtml}`;
     const sourceValue = escapeHtml(initialHtml);
+    const iconLinks = Array.from(document.head.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]'))
+      .map((el) => {
+        const href = el.getAttribute("href");
+        if (!href) return "";
+        const rel = el.getAttribute("rel");
+        const type = el.getAttribute("type");
+        const sizes = el.getAttribute("sizes");
+        return `<link rel="${escapeHtml(rel)}"${type ? ` type="${escapeHtml(type)}"` : ""}${sizes ? ` sizes="${escapeHtml(sizes)}"` : ""} href="${escapeHtml(href)}">`;
+      })
+      .filter(Boolean);
     const headLinks = [
-      markdownCssUrl,
-      katexCssUrl,
-      highlightCssUrl,
-      siteCssUrl,
-    ]
-      .filter(Boolean)
-      .map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`)
-      .join("");
+      ...iconLinks,
+      ...[
+        markdownCssUrl,
+        katexCssUrl,
+        highlightCssUrl,
+        siteCssUrl,
+      ]
+        .filter(Boolean)
+        .map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`),
+    ].join("");
     const scriptTags = scriptEntries
       .map((entry) => {
         const onload = entry.readyEvent
@@ -2061,7 +2287,7 @@
         `</div>` +
         `</div>` +
         `</div>` +
-        `<footer class="share-footer">Maintained by <a href="https://github.com/Chen017/siyuan-plugin-share" target="_blank" rel="noopener noreferrer">Chen017</a> · Upstream: <a href="https://github.com/b8l8u8e8/siyuan-plugin-share" target="_blank" rel="noopener noreferrer">Siyuan Share</a></footer>` +
+        `<footer class="share-footer"><span class="footer-credit">Maintained by <a class="footer-owner" href="https://github.com/Chen017/siyuan-plugin-share" target="_blank" rel="noopener noreferrer">Chen017</a></span></footer>` +
         `</div>` +
         `<div class="share-side-backdrop" data-share-drawer-close></div>` +
         `<div class="reader-floating-actions" data-reader-floating-actions>` +
@@ -2980,7 +3206,7 @@
     divider.setAttribute('aria-label', 'Document tree width');
     sidebar.id ||= 'reader-navigation';
     divider.setAttribute('aria-controls', sidebar.id);
-    divider.title = 'Drag to resize; drag past the minimum to hide. Double-click or press Enter to reset.';
+    divider.dataset.spsTooltip = 'Drag to resize; drag past the minimum to hide. Double-click or press Enter to reset.';
     frame.append(divider);
     const reopen = document.createElement('button');
     reopen.type = 'button'; reopen.className = 'reader-sidebar-reopen';
@@ -3167,12 +3393,14 @@
         document.dispatchEvent(new Event('sps:reader-show-sidebar'));
         document.querySelector('[data-share-tab="tree"]')?.click();
         setOpen(true);
-        const current = sidebar.querySelector('.kb-tree-item.is-active, .kb-tree-item');
-        if (current?.dataset.docId) readerRevealDocument(current.dataset.docId);
-        else sidebar.querySelector('.kb-tree-toggle[aria-expanded="false"]')?.click();
-        current?.scrollIntoView?.({block: "nearest", behavior: "auto"});
-        revealSurface(sidebar.querySelector('[data-share-panel="tree"]'));
-        (sidebar.querySelector(".kb-tree-item.is-active, .kb-tree-item, .kb-tree-toggle") || heading.querySelector("button")).focus({preventScroll: true});
+        const treePanel = sidebar.querySelector('[data-share-panel="tree"]');
+        emphasizeTreePanel(treePanel);
+        if (treePanel) {
+          if (!treePanel.hasAttribute("tabindex")) treePanel.tabIndex = -1;
+          treePanel.focus({preventScroll: true});
+        } else {
+          heading.querySelector("button")?.focus({preventScroll: true});
+        }
       }
     });
     if (openBtns.length && sidebar) {
@@ -3701,26 +3929,26 @@ const initImageViewer = () => {
         <div class="image-viewer-ui">
           <div class="image-viewer-count" data-viewer-count></div>
           <div class="image-viewer-actions">
-            <button class="image-viewer-btn" type="button" data-viewer-zoom-out aria-label="Zoom out" title="Zoom out">
+            <button class="image-viewer-btn" type="button" data-viewer-zoom-out aria-label="Zoom out" data-sps-tooltip="Zoom out">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               </svg>
             </button>
             <span class="image-viewer-zoom" data-viewer-zoom>100%</span>
-            <button class="image-viewer-btn" type="button" data-viewer-zoom-in aria-label="Zoom in" title="Zoom in">
+            <button class="image-viewer-btn" type="button" data-viewer-zoom-in aria-label="Zoom in" data-sps-tooltip="Zoom in">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 6v12M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               </svg>
             </button>
-            <button class="image-viewer-btn image-viewer-btn-text" type="button" data-viewer-one-to-one aria-label="Actual size (1:1)" title="Actual size (1:1)">1:1</button>
-            <button class="image-viewer-btn" type="button" data-viewer-download aria-label="Download image" title="Download image">
+            <button class="image-viewer-btn image-viewer-btn-text" type="button" data-viewer-one-to-one aria-label="Actual size (1:1)" data-sps-tooltip="Actual size (1:1)">1:1</button>
+            <button class="image-viewer-btn" type="button" data-viewer-download aria-label="Download image" data-sps-tooltip="Download image">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                 <polyline points="7 10 12 15 17 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                 <line x1="12" y1="15" x2="12" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               </svg>
             </button>
-            <button class="image-viewer-btn" type="button" data-viewer-close aria-label="Close preview" title="Close preview">
+            <button class="image-viewer-btn" type="button" data-viewer-close aria-label="Close preview" data-sps-tooltip="Close preview">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                 <line x1="6" y1="18" x2="18" y2="6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -3729,12 +3957,12 @@ const initImageViewer = () => {
           </div>
           <div class="image-viewer-stage" data-viewer-stage>
             <img class="image-viewer-img" data-viewer-img alt="">
-            <button class="image-viewer-nav prev" type="button" data-viewer-prev aria-label="Previous image" title="Previous image">
+            <button class="image-viewer-nav prev" type="button" data-viewer-prev aria-label="Previous image" data-sps-tooltip="Previous image">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </button>
-            <button class="image-viewer-nav next" type="button" data-viewer-next aria-label="Next image" title="Next image">
+            <button class="image-viewer-nav next" type="button" data-viewer-next aria-label="Next image" data-sps-tooltip="Next image">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
@@ -7512,6 +7740,7 @@ const initImageViewer = () => {
   initImageViewer();
   initShareMarkdownCopy();
   initScrollTop();
+  initReaderTooltips();
 
   refreshShareDynamicContent();
 })();

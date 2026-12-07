@@ -325,13 +325,13 @@ function render_doc_tree(array $nodes, string $slug, ?string $activeId = null, i
             $docTitle = htmlspecialchars($doc['title'] ?? $docId);
             $docPath = base_path() . '/s/' . $slug . '/' . rawurlencode($docId);
             $activeClass = $isActive ? ' is-active' : '';
-            $docAttrs = ($isActive ? ' aria-current="page"' : '') . ' href="' . $docPath . '" title="' . htmlspecialchars((string)($doc['title'] ?? $docId), ENT_QUOTES, 'UTF-8') . '" data-doc-id="' . htmlspecialchars($docId) . '" data-share-nav="doc"';
+            $docAttrs = ($isActive ? ' aria-current="page"' : '') . ' href="' . $docPath . '" data-sps-tooltip="' . htmlspecialchars((string)($doc['title'] ?? $docId), ENT_QUOTES, 'UTF-8') . '" data-sps-tooltip-overflow="1" data-doc-id="' . htmlspecialchars($docId) . '" data-share-nav="doc"';
             $html .= '<a class="kb-tree-item' . $activeClass . '"' . $docAttrs . '>';
             $html .= render_doc_tree_icon($doc, $assetBasePath);
             $html .= '<span class="kb-tree-label">' . $docTitle . '</span></a>';
         } else {
             $folderTitleRaw = $doc ? (string)($doc['title'] ?? $doc['doc_id'] ?? $node['title']) : (string)$node['title'];
-            $html .= '<button class="kb-tree-folder" type="button" title="' . htmlspecialchars($folderTitleRaw, ENT_QUOTES, 'UTF-8') . '" data-tree-folder="1">';
+            $html .= '<button class="kb-tree-folder" type="button" data-sps-tooltip="' . htmlspecialchars($folderTitleRaw, ENT_QUOTES, 'UTF-8') . '" data-sps-tooltip-overflow="1" data-tree-folder="1">';
             $html .= render_doc_tree_icon($doc, $assetBasePath);
             $html .= '<span class="kb-tree-label">' . htmlspecialchars($folderTitleRaw) . '</span></button>';
         }
@@ -557,8 +557,8 @@ function route_share(string $slug, ?string $docId = null): void {
             $sidebar .= '<button class="kb-side-tab is-active" type="button" data-share-tab="tree">Documents</button>';
             $sidebar .= '<button class="kb-side-tab" type="button" data-share-tab="toc">Contents</button>';
             $sidebar .= '<div class="kb-side-actions" data-share-tree-actions>';
-            $sidebar .= '<button class="kb-side-action" type="button" data-tree-collapse title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#sps-tree-collapse-all"></use></svg></button>';
-            $sidebar .= '<button class="kb-side-action" type="button" data-tree-expand title="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#sps-tree-expand-all"></use></svg></button>';
+            $sidebar .= '<button class="kb-side-action" type="button" data-tree-collapse data-sps-tooltip="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#sps-tree-collapse-all"></use></svg></button>';
+            $sidebar .= '<button class="kb-side-action" type="button" data-tree-expand data-sps-tooltip="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#sps-tree-expand-all"></use></svg></button>';
             $sidebar .= '</div>';
             $sidebar .= '</div>';
             $sidebar .= '<div class="kb-side-panel" data-share-panel="tree">';
@@ -665,8 +665,8 @@ function route_share(string $slug, ?string $docId = null): void {
         $sidebar .= '<button class="kb-side-tab is-active" type="button" data-share-tab="tree">Documents</button>';
         $sidebar .= '<button class="kb-side-tab" type="button" data-share-tab="toc">Contents</button>';
         $sidebar .= '<div class="kb-side-actions" data-share-tree-actions>';
-        $sidebar .= '<button class="kb-side-action" type="button" data-tree-collapse title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#sps-tree-collapse-all"></use></svg></button>';
-        $sidebar .= '<button class="kb-side-action" type="button" data-tree-expand title="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#sps-tree-expand-all"></use></svg></button>';
+        $sidebar .= '<button class="kb-side-action" type="button" data-tree-collapse data-sps-tooltip="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#sps-tree-collapse-all"></use></svg></button>';
+        $sidebar .= '<button class="kb-side-action" type="button" data-tree-expand data-sps-tooltip="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#sps-tree-expand-all"></use></svg></button>';
         $sidebar .= '</div>';
         $sidebar .= '</div>';
         $sidebar .= '<div class="kb-side-panel" data-share-panel="tree">';

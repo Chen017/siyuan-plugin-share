@@ -1,7 +1,7 @@
 {
   "name": "siyuan-plugin-share",
-  "author": "取舍",
-  "url": "https://github.com/b8l8u8e8/siyuan-plugin-share",
+  "author": "Chen017",
+  "url": "https://github.com/Chen017/siyuan-plugin-share",
   "version": "0.5.8",
   "minAppVersion": "2.9.0",
   "disabledInPublish": true,
@@ -16,8 +16,8 @@
     "zh_CN": "思源分享"
   },
   "description": {
-    "default": "Share notebooks and documents through links, with passwords, expiration dates and incremental synchronization.",
-    "zh_CN": "将笔记本、文档及子文档生成分享链接，支持访问密码、到期时间与增量同步。"
+    "default": "Personal SiYuan sharing plugin maintained by Chen017 for note.etalib.space, supporting document trees, incremental sync, passwords, expiration dates, dark-mode reading and PDF export.",
+    "zh_CN": "由 Chen017 独立维护的个人思源分享插件（固定连接 note.etalib.space），支持文档树与笔记本分享、增量同步、访问密码、到期时间、暗色阅读与 PDF 导出。"
   },
   "readme": {
     "default": "README.md",

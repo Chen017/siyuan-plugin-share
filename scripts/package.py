@@ -10,7 +10,7 @@ PLUGIN_ITEMS = (
     'i18n', 'docs', 'LICENSE', 'README.md', 'README_zh_CN.md',
     'icon.png', 'index.css', 'index.js', 'plugin.json',
 )
-SERVER_ITEMS = ('assets', 'vendor', '.well-known', 'robots.txt', 'llms.txt')
+SERVER_ITEMS = ('assets', 'vendor', '.well-known', 'robots.txt', 'llms.txt', 'favicon.ico')
 
 
 def write_archive(source, items, destination, plugin_version=None):

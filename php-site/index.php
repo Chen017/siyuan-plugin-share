@@ -451,6 +451,9 @@ function render_page(string $title, string $content, ?array $user = null, string
     echo "<title>{$pageTitle} - {$app}</title>";
     $description = htmlspecialchars(mb_substr($title . ' - ' . $config['app_name'] . '. Read and share notes, course materials and learning journals online.', 0, 160), ENT_QUOTES, 'UTF-8');
     echo "<meta name='description' content='{$description}'>";
+    echo "<link rel='icon' type='image/svg+xml' href='" . htmlspecialchars(site_asset_url('favicon.svg'), ENT_QUOTES, 'UTF-8') . "'>";
+    echo "<link rel='icon' type='image/png' sizes='32x32' href='" . htmlspecialchars(site_asset_url('favicon-32x32.png'), ENT_QUOTES, 'UTF-8') . "'>";
+    echo "<link rel='apple-touch-icon' sizes='180x180' href='" . htmlspecialchars(site_asset_url('apple-touch-icon.png'), ENT_QUOTES, 'UTF-8') . "'>";
     if ($baseHref !== '') {
         $safeBase = htmlspecialchars($baseHref);
         echo "<base href='{$safeBase}'>";

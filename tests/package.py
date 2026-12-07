@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='siyuan-package-') as directory:
     with zipfile.ZipFile(Path(directory) / 'php-site-test.zip') as archive:
         names = set(archive.namelist())
         assert archive.testzip() is None
-        assert {'index.php', 'admin.php', 'config.example.php', 'pdf-export.php', 'pdf-visitor.php', 'assets/app.js', 'robots.txt', 'llms.txt'} <= names
+        assert {'index.php', 'admin.php', 'config.example.php', 'pdf-export.php', 'pdf-visitor.php', 'assets/app.js', 'assets/favicon.svg', 'assets/favicon-32x32.png', 'assets/apple-touch-icon.png', 'favicon.ico', 'robots.txt', 'llms.txt'} <= names
         assert {'assets/vendor/RENDERER_DEPENDENCIES.md', 'assets/vendor/markdown-it.LICENSE.txt', 'assets/vendor/mermaid.LICENSE.txt'} <= names
         assert 'config.php' not in names
         assert 'assets/MiSans-Latin.woff2' in names

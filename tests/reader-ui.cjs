@@ -109,7 +109,12 @@ const payload = title => ({ok: true, json: async () => ({code: 0, data: {html: m
     assert.equal(p.doc.activeElement, fab, 'Escape after opening from FAB returns focus to FAB');
     p.doc.querySelector('[data-reader-show-tree]').click();
     assert.equal(open.getAttribute('aria-expanded'), 'true');
-    assert(p.doc.activeElement.matches('.kb-tree-item, .kb-tree-toggle'), 'Browse focuses the document tree');
+    const treePanel = p.doc.querySelector('[data-share-panel="tree"]');
+    const firstNode = p.doc.querySelector('.kb-tree-node[data-tree-key="doc:a"]');
+    assert.equal(p.doc.activeElement, treePanel, 'Browse focuses the document tree container');
+    assert(treePanel.classList.contains('is-tree-emphasized'), 'Browse emphasizes the document tree');
+    assert(firstNode.classList.contains('is-collapsed'), 'Browse does not expand collapsed folders');
+    assert.equal(firstNode.querySelector('.kb-tree-toggle').getAttribute('aria-expanded'), 'false');
     assert(!p.doc.activeElement.matches('[data-share-search-input]'));
     p.doc.querySelector('.reader-drawer-close').click();
     p.w.fetch = async () => payload('课程 B');
@@ -260,5 +265,80 @@ const payload = title => ({ok: true, json: async () => ({code: 0, data: {html: m
     assert(folderNode.classList.contains('is-collapsed'), 'Clicking an open folder collapses its children');
     assert.equal(folderOnly.errors.length, 0);
   } finally { folderOnly.close(); }
+
+  const tips = page({welcome: false, beforeEval(w) {
+    const tabs = w.document.querySelector('[data-share-tabs]');
+    tabs.insertAdjacentHTML('beforeend', '<div class="kb-side-actions" data-share-tree-actions><button class="kb-side-action" type="button" data-tree-collapse data-sps-tooltip="Collapse all" aria-label="Collapse all">C</button></div>');
+    const treeList = w.document.querySelector('[data-share-panel="tree"] ul');
+    treeList.insertAdjacentHTML('beforeend',
+      '<li class="kb-tree-node"><div class="kb-tree-row"><a class="kb-tree-item" href="/s/book/long" data-doc-id="long" data-sps-tooltip="Very Long Document Title That Truncates" data-sps-tooltip-overflow="1"><span class="kb-tree-label">Very Long Document Title That Truncates</span></a></div></li>' +
+      '<li class="kb-tree-node"><div class="kb-tree-row"><a class="kb-tree-item" href="/s/book/short" data-doc-id="short" data-sps-tooltip="Short" data-sps-tooltip-overflow="1"><span class="kb-tree-label">Short</span></a></div></li>'
+    );
+    const tocPanel = w.document.querySelector('[data-share-panel="toc"]');
+    tocPanel.setAttribute('data-share-toc', 'doc');
+    tocPanel.innerHTML = '<div class="kb-side-body share-toc-body"></div>';
+    const mdBody = w.document.querySelector('.markdown-body');
+    mdBody.setAttribute('data-md-id', 'doc');
+    mdBody.insertAdjacentHTML('beforeend', '<h2 id="very-long-heading">Very Long Heading That Truncates</h2><p><img src="/s/book/res/assets/photo.png" alt="Photo"></p>');
+  }});
+  try {
+    const tipEl = tips.doc.getElementById('sps-ui-tooltip');
+    assert(tipEl && tipEl.hidden, 'Reader UI tooltip portal initializes hidden');
+    assert.equal(tips.doc.querySelectorAll('[title]').length, 0, 'Reader UI elements carry no native title attributes');
+
+    const longTreeItem = tips.doc.querySelector('[data-doc-id="long"]');
+    const longTreeLabel = longTreeItem.querySelector('.kb-tree-label');
+    Object.defineProperty(longTreeLabel, 'scrollWidth', {configurable: true, value: 240});
+    Object.defineProperty(longTreeLabel, 'clientWidth', {configurable: true, value: 120});
+    const shortTreeItem = tips.doc.querySelector('[data-doc-id="short"]');
+    const shortTreeLabel = shortTreeItem.querySelector('.kb-tree-label');
+    Object.defineProperty(shortTreeLabel, 'scrollWidth', {configurable: true, value: 60});
+    Object.defineProperty(shortTreeLabel, 'clientWidth', {configurable: true, value: 120});
+
+    shortTreeItem.dispatchEvent(new tips.w.MouseEvent('mouseover', {bubbles: true}));
+    await delay(280);
+    assert(tipEl.hidden, 'Non-truncated tree items do not show UI tooltip');
+
+    longTreeItem.dispatchEvent(new tips.w.MouseEvent('mouseover', {bubbles: true}));
+    await delay(280);
+    assert(!tipEl.hidden && tipEl.classList.contains('is-visible'), 'Truncated tree item shows UI tooltip on hover');
+    assert.equal(tipEl.textContent, 'Very Long Document Title That Truncates');
+    assert.equal(longTreeItem.getAttribute('aria-describedby'), 'sps-ui-tooltip');
+
+    longTreeItem.dispatchEvent(new tips.w.MouseEvent('mouseout', {bubbles: true}));
+    assert(tipEl.hidden && !longTreeItem.hasAttribute('aria-describedby'), 'Mouseout hides UI tooltip and cleans aria-describedby');
+
+    tips.doc.querySelector('[data-share-tab="toc"]').click();
+    const tocLink = tips.doc.querySelector('.share-toc-link[href="#very-long-heading"]');
+    assert(tocLink && !tocLink.hasAttribute('title'), 'TOC links use data-sps-tooltip instead of native title');
+    const tocText = tocLink.querySelector('.share-toc-text');
+    Object.defineProperty(tocText, 'scrollWidth', {configurable: true, value: 210});
+    Object.defineProperty(tocText, 'clientWidth', {configurable: true, value: 100});
+    tocLink.dispatchEvent(new tips.w.FocusEvent('focusin', {bubbles: true}));
+    assert(!tipEl.hidden && tipEl.textContent === 'Very Long Heading That Truncates', 'Truncated TOC link shows UI tooltip on keyboard focus');
+    tips.doc.dispatchEvent(new tips.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    assert(tipEl.hidden, 'Escape dismisses UI tooltip');
+    tips.doc.querySelector('[data-share-tab="tree"]').click();
+
+    const collapseBtn = tips.doc.querySelector('[data-tree-collapse]');
+    collapseBtn.dispatchEvent(new tips.w.FocusEvent('focusin', {bubbles: true}));
+    assert(!tipEl.hidden && tipEl.textContent === 'Collapse all', 'Action button shows UI tooltip');
+    tips.w.dispatchEvent(new tips.w.Event('scroll'));
+    assert(tipEl.hidden, 'Scroll dismisses UI tooltip');
+
+    const resizer = tips.doc.querySelector('[data-reader-sidebar-resizer]');
+    assert(resizer && !resizer.hasAttribute('title'), 'Resizer uses data-sps-tooltip instead of native title');
+    resizer.dispatchEvent(new tips.w.FocusEvent('focusin', {bubbles: true}));
+    assert(!tipEl.hidden && tipEl.textContent.includes('Drag to resize'), 'Resizer shows UI tooltip');
+    tips.doc.dispatchEvent(new tips.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+
+    const img = tips.doc.querySelector('.markdown-body img');
+    img.click();
+    const viewerZoomIn = tips.doc.querySelector('[data-viewer-zoom-in]');
+    assert(viewerZoomIn && !viewerZoomIn.hasAttribute('title'), 'Image viewer buttons carry no native title attributes');
+    viewerZoomIn.dispatchEvent(new tips.w.FocusEvent('focusin', {bubbles: true}));
+    assert(!tipEl.hidden && tipEl.textContent === 'Zoom in', 'Image viewer button shows UI tooltip');
+    assert.equal(tips.errors.length, 0);
+  } finally { tips.close(); }
   console.log('Reader UI passed: local resume, stale records, drawer focus/inert, navigation races, search cancellation, keyboard results and same-tab navigation.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
