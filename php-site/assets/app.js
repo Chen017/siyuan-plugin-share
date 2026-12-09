@@ -4708,6 +4708,279 @@ const initImageViewer = () => {
     const trustedMath = new Map();
     let mathSequence = 0;
     const mathPrefix = `sps-math-${Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16)).join('-')}-`;
+
+    const findInlineMathEnd = (src, start) => {
+      let match = start;
+      while ((match = src.indexOf("$", match)) !== -1) {
+        if (src[match - 1] === "\\") {
+          match += 1;
+          continue;
+        }
+        // Skip $ inside braced groups (e.g. \text{...$...$...})
+        let braceDepth = 0;
+        for (let i = start; i < match; i++) {
+          const ch = src[i];
+          if (ch === "\\" && i + 1 < match) { i++; continue; }
+          if (ch === "{") braceDepth++;
+          else if (ch === "}") braceDepth--;
+        }
+        if (braceDepth !== 0) {
+          match += 1;
+          continue;
+        }
+        const content = src.slice(start, match);
+        if (!content.trim()) {
+          match += 1;
+          continue;
+        }
+        return match;
+      }
+      return -1;
+    };
+
+    // SiYuan exports adjacent bold spans (e.g. bolded text next to bolded inline math)
+    // as `****` or separated by zero-width spaces, which breaks CommonMark delimiter pairing.
+    const normalizeInlineEmphasis = (src) => {
+      const text = String(src || "");
+      if (!text.includes("*")) return text;
+
+      const segments = [];
+      let plainStart = 0;
+      const flushPlain = (end) => {
+        if (end > plainStart) segments.push({raw: false, text: text.slice(plainStart, end)});
+      };
+      const pushRaw = (start, end) => {
+        flushPlain(start);
+        segments.push({raw: true, text: text.slice(start, end)});
+        plainStart = end;
+      };
+
+      let i = 0;
+      const len = text.length;
+      while (i < len) {
+        const ch = text[i];
+        if (ch === "\\" && i + 1 < len) {
+          pushRaw(i, i + 2);
+          i += 2;
+          continue;
+        }
+        if (ch === "`") {
+          let ticks = 1;
+          while (i + ticks < len && text[i + ticks] === "`") ticks++;
+          let j = i + ticks;
+          let closePos = -1;
+          while (j < len) {
+            if (text[j] === "`") {
+              let run = 1;
+              while (j + run < len && text[j + run] === "`") run++;
+              if (run === ticks) {
+                closePos = j;
+                break;
+              }
+              j += run;
+            } else {
+              j++;
+            }
+          }
+          const end = closePos !== -1 ? closePos + ticks : i + ticks;
+          pushRaw(i, end);
+          i = end;
+          continue;
+        }
+        if (ch === "$") {
+          if (text[i + 1] === "$") {
+            let j = i + 2;
+            let closePos = -1;
+            while (j < len - 1) {
+              if (text[j] === "\\") { j += 2; continue; }
+              if (text[j] === "$" && text[j + 1] === "$") {
+                closePos = j;
+                break;
+              }
+              j++;
+            }
+            const end = closePos !== -1 ? closePos + 2 : i + 2;
+            pushRaw(i, end);
+            i = end;
+            continue;
+          }
+          const mathEnd = findInlineMathEnd(text, i + 1);
+          if (mathEnd !== -1) {
+            pushRaw(i, mathEnd + 1);
+            i = mathEnd + 1;
+            continue;
+          }
+        }
+        if (ch === "<" && i + 1 < len && /[a-zA-Z/!?]/.test(text[i + 1])) {
+          let j = i + 1;
+          let quote = "";
+          while (j < len) {
+            const c = text[j];
+            if (quote) {
+              if (c === quote) quote = "";
+            } else if (c === '"' || c === "'") {
+              quote = c;
+            } else if (c === ">") {
+              break;
+            }
+            j++;
+          }
+          if (j < len && text[j] === ">") {
+            pushRaw(i, j + 1);
+            i = j + 1;
+            continue;
+          }
+        }
+        if (ch === "]" && text[i + 1] === "(") {
+          let j = i + 2;
+          while (j < len && (text[j] === " " || text[j] === "\t")) j++;
+          let validDest = false;
+          if (j < len && text[j] === "<") {
+            j++;
+            while (j < len && text[j] !== ">" && text[j] !== "<" && text[j] !== "\n") {
+              if (text[j] === "\\" && j + 1 < len) { j += 2; continue; }
+              j++;
+            }
+            if (j < len && text[j] === ">") {
+              j++;
+              validDest = true;
+            }
+          } else {
+            let depth = 1;
+            while (j < len && !/\s/.test(text[j])) {
+              if (text[j] === "\\" && j + 1 < len) { j += 2; continue; }
+              if (text[j] === "(") depth++;
+              else if (text[j] === ")") {
+                if (depth === 1) break;
+                depth--;
+              }
+              j++;
+            }
+            validDest = depth === 1;
+          }
+          if (validDest) {
+            while (j < len && (text[j] === " " || text[j] === "\t")) j++;
+            if (j < len && (text[j] === '"' || text[j] === "'")) {
+              const quote = text[j++];
+              while (j < len && text[j] !== quote) {
+                if (text[j] === "\\" && j + 1 < len) { j += 2; continue; }
+                j++;
+              }
+              if (j < len && text[j] === quote) {
+                j++;
+                while (j < len && (text[j] === " " || text[j] === "\t")) j++;
+              } else {
+                validDest = false;
+              }
+            }
+          }
+          if (validDest && j < len && text[j] === ")") {
+            pushRaw(i, j + 1);
+            i = j + 1;
+            continue;
+          }
+        }
+        i++;
+      }
+      flushPlain(len);
+
+      // Strip zero-width separators directly adjacent to unescaped asterisks.
+      for (const seg of segments) {
+        if (seg.raw) continue;
+        seg.text = seg.text
+          .replace(/\*+[\u200b\u200c\u200d\u2060\ufeff]+/g, (m) => m.replace(/[\u200b\u200c\u200d\u2060\ufeff]+/g, ""))
+          .replace(/[\u200b\u200c\u200d\u2060\ufeff]+(?=\*)/g, "");
+      }
+
+      const runs = [];
+      for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+        const seg = segments[sIdx];
+        if (seg.raw) continue;
+        const re = /\*+/g;
+        let m;
+        while ((m = re.exec(seg.text)) !== null) {
+          const start = m.index;
+          const end = start + m[0].length;
+          let prevChar = start > 0 ? seg.text[start - 1] : "";
+          if (!prevChar) {
+            for (let k = sIdx - 1; k >= 0; k--) {
+              if (segments[k].text.length) {
+                prevChar = segments[k].text[segments[k].text.length - 1];
+                break;
+              }
+            }
+          }
+          let nextChar = end < seg.text.length ? seg.text[end] : "";
+          if (!nextChar) {
+            for (let k = sIdx + 1; k < segments.length; k++) {
+              if (segments[k].text.length) {
+                nextChar = segments[k].text[0];
+                break;
+              }
+            }
+          }
+          runs.push({
+            sIdx,
+            start,
+            end,
+            len: m[0].length,
+            prevIsWs: !prevChar || /\s/.test(prevChar),
+            nextIsWs: !nextChar || /\s/.test(nextChar),
+            drop: false,
+          });
+        }
+      }
+
+      let inStrong = false;
+      for (let r = 0; r < runs.length; r++) {
+        const run = runs[r];
+        if (run.len === 4) {
+          if (inStrong && !run.prevIsWs && !run.nextIsWs) {
+            let hasCloser = false;
+            for (let k = r + 1; k < runs.length; k++) {
+              if ((runs[k].len === 2 || runs[k].len === 3) && !runs[k].prevIsWs) {
+                hasCloser = true;
+                break;
+              }
+            }
+            if (hasCloser) {
+              run.drop = true;
+            }
+          }
+        } else if (run.len === 2 || run.len === 3) {
+          if (!inStrong) {
+            if (!run.nextIsWs) inStrong = true;
+          } else if (!run.prevIsWs) {
+            inStrong = false;
+          }
+        }
+      }
+
+      const dropsBySeg = new Map();
+      for (const run of runs) {
+        if (!run.drop) continue;
+        if (!dropsBySeg.has(run.sIdx)) dropsBySeg.set(run.sIdx, []);
+        dropsBySeg.get(run.sIdx).push(run);
+      }
+      for (const [sIdx, segRuns] of dropsBySeg.entries()) {
+        const seg = segments[sIdx];
+        let out = "";
+        let cursor = 0;
+        for (const run of segRuns) {
+          out += seg.text.slice(cursor, run.start);
+          cursor = run.end;
+        }
+        out += seg.text.slice(cursor);
+        seg.text = out;
+      }
+
+      return segments.map((seg) => seg.text).join("");
+    };
+
+    const originalInlineParse = md.inline.parse.bind(md.inline);
+    md.inline.parse = (src, mdInstance, env, outTokens) =>
+      originalInlineParse(normalizeInlineEmphasis(src), mdInstance, env, outTokens);
+
     const useKatex = () => {
       if (!window.katex || typeof window.katex.renderToString !== "function") return;
 
@@ -4725,35 +4998,6 @@ const initImageViewer = () => {
         } catch {
           return md.utils.escapeHtml(String(source || ""));
         }
-      };
-
-      const findInlineMathEnd = (src, start) => {
-        let match = start;
-        while ((match = src.indexOf("$", match)) !== -1) {
-          if (src[match - 1] === "\\") {
-            match += 1;
-            continue;
-          }
-          // Skip $ inside braced groups (e.g. \text{...$...$...})
-          let braceDepth = 0;
-          for (let i = start; i < match; i++) {
-            const ch = src[i];
-            if (ch === "\\" && i + 1 < match) { i++; continue; }
-            if (ch === "{") braceDepth++;
-            else if (ch === "}") braceDepth--;
-          }
-          if (braceDepth !== 0) {
-            match += 1;
-            continue;
-          }
-          const content = src.slice(start, match);
-          if (!content.trim()) {
-            match += 1;
-            continue;
-          }
-          return match;
-        }
-        return -1;
       };
 
       // CommonMark treats the closing dollar as punctuation, so **$x$**:

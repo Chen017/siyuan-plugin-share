@@ -195,6 +195,51 @@ async function page(raw, {failMermaid = false, slowGraphviz = false} = {}) {
     assert(body.lastElementChild.textContent.includes('**'), 'Escaped markers remain literal');
   } finally { boldMath.close(); }
 
+  const adjacentBoldSource = [
+    String.raw`#### **Underdamped (****$\omega_0 > \gamma$** **)**`,
+    String.raw`#### **Overdamped (****$\gamma > \omega_0$** **)**`,
+    String.raw`#### **Critically damped (****$\omega_0 \simeq \gamma$** **)**`,
+    '#### **Underdamped (**\u200b**$\\omega_0 > \\gamma$** **)**',
+    '#### **Underdamped (**\u200b**$\\omega_0 > \\gamma$**\u200b**)**',
+    '**foo (****bar** **)**',
+    '`**Underdamped (****$\\omega_0 > \\gamma$** **)**`',
+    String.raw`$a^{****}$`,
+    '****',
+  ].join('\n\n');
+  const adjacentBold = await page(adjacentBoldSource);
+  try {
+    const body = adjacentBold.w.document.querySelector('.markdown-body');
+    const headings = Array.from(body.querySelectorAll('h4'));
+    assert.equal(headings.length, 5, 'All five bold-math headings render as h4');
+    for (const h4 of headings) {
+      assert(h4.querySelector('strong'), 'Heading text remains bold');
+      assert(h4.querySelector('.katex'), 'Inline math inside heading renders');
+      assert.equal(h4.querySelectorAll('.katex-error').length, 0, 'No KaTeX errors in heading');
+      assert(!h4.textContent.includes('*'), `No literal asterisks in heading: ${h4.textContent}`);
+    }
+    const tocLabels = Array.from(adjacentBold.w.document.querySelectorAll('.share-toc-link .share-toc-text'), el => el.textContent);
+    assert.equal(tocLabels.length, 5, 'TOC includes all five headings');
+    for (const label of tocLabels) {
+      assert(!label.includes('*'), `No literal asterisks in TOC label: ${label}`);
+    }
+    const fooPara = Array.from(body.querySelectorAll('p')).find(p => p.textContent.includes('foo'));
+    assert(fooPara && fooPara.querySelector('strong'), 'Adjacent bold prose renders as strong');
+    assert(!fooPara.textContent.includes('*'), `No literal asterisks in bold prose: ${fooPara.textContent}`);
+    assert.equal(
+      body.querySelector('code').textContent,
+      String.raw`**Underdamped (****$\omega_0 > \gamma$** **)**`,
+      'Code span preserves literal adjacent asterisks'
+    );
+    const katexAnnotations = Array.from(body.querySelectorAll('.katex annotation'), el => el.textContent);
+    assert(katexAnnotations.includes('a^{****}'), 'Math expression preserves literal **** inside TeX');
+    assert(body.querySelector('hr'), 'Standalone **** thematic break still renders as <hr>');
+    assert.equal(
+      adjacentBold.w.document.querySelector('.markdown-source').value,
+      adjacentBoldSource,
+      'Original Markdown source remains unchanged'
+    );
+  } finally { adjacentBold.close(); }
+
   const curlyMath = await page(String.raw`The frame satisfies $\begin{cases}e_1'=\kappa e_2\\e_2'=-\kappa e_1+\tau e_3\\e_3'=-\tau e_2\end{cases}$.`);
   try {
     const body=curlyMath.w.document.querySelector('.markdown-body');
