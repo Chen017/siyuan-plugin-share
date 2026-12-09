@@ -271,8 +271,9 @@ document.body.dataset.viewport=String(window.innerWidth);
             f'</div></li>'
             for i in range(40)
         )
+        reader_links = '<link rel="stylesheet" href="' + html.escape((root / 'php-site/assets/reader-style.css').as_uri(), quote=True) + '">'
         hit_page = work / 'sidebar-footer-hittest.html'
-        hit_page.write_text(f'''<!doctype html><html><head><meta charset="utf-8">{links}</head>
+        hit_page.write_text(f'''<!doctype html><html><head><meta charset="utf-8">{reader_links}</head>
 <body class="layout-share"><div class="share-page"><div class="reader-frame">
 <div class="share-shell share-shell--notebook" data-share-doc-id="doc-0">
   <aside class="kb-sidebar" data-share-sidebar>
@@ -299,9 +300,10 @@ const lastItem = items[items.length - 1];
 const checkPoints = (el) => {{
   const r = el.getBoundingClientRect();
   const x = r.left + r.width / 2;
+  const inViewport = r.top >= 0 && r.bottom <= window.innerHeight;
   return [r.top + 3, r.top + r.height / 2, r.bottom - 3].map((y) => {{
     const hit = document.elementFromPoint(x, y);
-    return {{ y, ok: Boolean(hit && el.contains(hit)), hit: hit ? hit.className || hit.tagName : null }};
+    return {{ y, inViewport, ok: inViewport && Boolean(hit && el.contains(hit)), hit: hit ? hit.className || hit.tagName : null }};
   }});
 }};
 const toggleHits = checkPoints(lastToggle);
@@ -309,7 +311,8 @@ const itemHits = checkPoints(lastItem);
 const fr = footerLink.getBoundingClientRect();
 const footerHit = document.elementFromPoint(fr.left + fr.width / 2, fr.top + fr.height / 2);
 const rr = resizer.getBoundingClientRect();
-const resizerHit = document.elementFromPoint(rr.left + rr.width / 2, rr.top + rr.height / 2);
+const ir = lastItem.getBoundingClientRect();
+const resizerHit = document.elementFromPoint(rr.left + rr.width / 2, ir.top + ir.height / 2);
 const sRect = sidebar.getBoundingClientRect();
 const fRect = footer.getBoundingClientRect();
 const ok = toggleHits.every(p => p.ok)
@@ -318,7 +321,18 @@ const ok = toggleHits.every(p => p.ok)
   && Boolean(resizerHit && resizer.contains(resizerHit))
   && fRect.left >= sRect.right - 1;
 document.body.dataset.result = ok ? 'pass' : 'fail';
-document.body.dataset.details = JSON.stringify({{ toggleHits, itemHits, footerLeft: fRect.left, sidebarRight: sRect.right, footerTag: footerHit?.tagName, resizerClass: resizerHit?.className }});
+document.body.dataset.details = JSON.stringify({{
+  toggleHits,
+  itemHits,
+  scrollY: window.scrollY,
+  innerHeight: window.innerHeight,
+  sidebarBottom: sRect.bottom,
+  footerTop: fRect.top,
+  footerLeft: fRect.left,
+  sidebarRight: sRect.right,
+  footerTag: footerHit?.tagName,
+  resizerClass: resizerHit?.className
+}});
 </script></body></html>''', encoding='utf-8')
         hit_result = browser(hit_page.as_uri(), ['--window-size=1280,900', '--dump-dom'])
         assert 'data-result="pass"' in hit_result, hit_result[-3000:]
