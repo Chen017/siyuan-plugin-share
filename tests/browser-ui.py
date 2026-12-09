@@ -263,3 +263,63 @@ document.body.dataset.viewport=String(window.innerWidth);
             args.screenshot.parent.mkdir(parents=True, exist_ok=True)
             browser(page.as_uri(), ['--window-size=1280,1200', '--screenshot=' + str(args.screenshot.resolve())])
         print('Chromium headings passed: six descending sizes above body text, including PDF and 320px layout.')
+
+        tree_rows = ''.join(
+            f'<li class="kb-tree-node is-collapsed"><div class="kb-tree-row">'
+            f'<button class="kb-tree-toggle" type="button" aria-expanded="false">&gt;</button>'
+            f'<a class="kb-tree-item" href="#doc-{i}"><span class="kb-tree-label">{"Physics 1M" if i == 39 else f"Topic {i}"}</span></a>'
+            f'</div></li>'
+            for i in range(40)
+        )
+        hit_page = work / 'sidebar-footer-hittest.html'
+        hit_page.write_text(f'''<!doctype html><html><head><meta charset="utf-8">{links}</head>
+<body class="layout-share"><div class="share-page"><div class="reader-frame">
+<div class="share-shell share-shell--notebook" data-share-doc-id="doc-0">
+  <aside class="kb-sidebar" data-share-sidebar>
+    <div class="kb-side-tabs"><button class="kb-side-tab is-active" type="button">Documents</button></div>
+    <div class="kb-side-panel"><div class="kb-side-body"><ul class="kb-tree" data-level="0">{tree_rows}</ul></div></div>
+  </aside>
+  <main class="kb-main" role="main"><div style="min-height:1800px">Document body</div></main>
+  <footer class="share-footer"><span class="footer-credit">Maintained by <a class="footer-owner" href="#owner">Chen017</a></span></footer>
+</div>
+<div class="reader-sidebar-resizer" role="separator"></div>
+</div></div>
+<script>
+const sideBody = document.querySelector('.kb-side-body');
+window.scrollTo(0, document.documentElement.scrollHeight);
+sideBody.scrollTop = sideBody.scrollHeight;
+const sidebar = document.querySelector('.kb-sidebar');
+const footer = document.querySelector('.share-footer');
+const footerLink = footer.querySelector('a');
+const resizer = document.querySelector('.reader-sidebar-resizer');
+const toggles = document.querySelectorAll('.kb-tree-toggle');
+const items = document.querySelectorAll('.kb-tree-item');
+const lastToggle = toggles[toggles.length - 1];
+const lastItem = items[items.length - 1];
+const checkPoints = (el) => {{
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  return [r.top + 3, r.top + r.height / 2, r.bottom - 3].map((y) => {{
+    const hit = document.elementFromPoint(x, y);
+    return {{ y, ok: Boolean(hit && el.contains(hit)), hit: hit ? hit.className || hit.tagName : null }};
+  }});
+}};
+const toggleHits = checkPoints(lastToggle);
+const itemHits = checkPoints(lastItem);
+const fr = footerLink.getBoundingClientRect();
+const footerHit = document.elementFromPoint(fr.left + fr.width / 2, fr.top + fr.height / 2);
+const rr = resizer.getBoundingClientRect();
+const resizerHit = document.elementFromPoint(rr.left + rr.width / 2, rr.top + rr.height / 2);
+const sRect = sidebar.getBoundingClientRect();
+const fRect = footer.getBoundingClientRect();
+const ok = toggleHits.every(p => p.ok)
+  && itemHits.every(p => p.ok)
+  && Boolean(footerHit && footerLink.contains(footerHit))
+  && Boolean(resizerHit && resizer.contains(resizerHit))
+  && fRect.left >= sRect.right - 1;
+document.body.dataset.result = ok ? 'pass' : 'fail';
+document.body.dataset.details = JSON.stringify({{ toggleHits, itemHits, footerLeft: fRect.left, sidebarRight: sRect.right, footerTag: footerHit?.tagName, resizerClass: resizerHit?.className }});
+</script></body></html>''', encoding='utf-8')
+        hit_result = browser(hit_page.as_uri(), ['--window-size=1280,900', '--dump-dom'])
+        assert 'data-result="pass"' in hit_result, hit_result[-3000:]
+        print('Chromium sidebar hit-test passed: bottom document tree rows remain clickable above footer.')
